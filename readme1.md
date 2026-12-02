@@ -711,6 +711,24 @@ The executable contains the path `platform:/data/ui/loose/main_colortable`, so a
 
 So the prompt's colour and font are **still not readable from the files**. What is readable so far: its text, its style name, its size-like value (84), and the names of its colour and outline.
 
+### Big-archive search and the last three `RBF0` files (2 December, night)
+
+**Search for the colour table and the font in the larger archives — nothing found.** Every zlib stream was unpacked and searched for the second-level colour hashes, the font reference `#E15D6DEF`, the colour-name hash, and the strings `colortable`, `COLOR_TEXT_LIGHT`, `COLOR_EFFECT_OUTLINE`.
+
+| Archive | Size | zlib streams | Unpacked | Hits |
+| --- | ---: | ---: | ---: | ---: |
+| `pack/core_restofworld/core_restofworld.rpf` | 1.21 GB | 2,371 | 109 MiB | 0 |
+| `pack/shared_minigame000/shared_minigame000.rpf` | 0.75 GB | 5,074 | 885 MiB | 0 |
+| `packs.rpf` | 4.47 GB | 144,366 | 9,284 MiB | 0 |
+
+Together with the earlier table, every archive except `story000.rpf`, `story000_script.rpf`, `core_bvh4.rpf`, `anim.rpf`, `navmeshes.rpf`, `audio.rpf`, `levels.rpf` and `movies.rpf` has now been searched this way. Note `core_restofworld.rpf`: only 109 MiB comes out of 1.21 GB, so most of its content is stored in a form the carver cannot see. **The colour values and the font are still unknown**, and the stream-carving route is close to exhausted for them; the remaining options are the story/level archives, or reading the archives' table of contents.
+
+**All `RBF0` files now parse.** The three that failed have no `0xFFFB` marker and use 32-bit numbers; `tools/rbf.py` handles both variants. Check: 1,263 of 1,263 parse to their exact end. The three new dumps are in `rpf_out/data_ui/`:
+
+- `001C29C000_InputContextStyleStore.txt` — **which input each UI message uses**, per context (`FRONTEND_CORE`, `FRONTEND_BASE`, `GAME_MENU_CORE`, ...). Example: `rage__fwuiInputMessageAccept` -> `INPUT_FRONTEND_ACCEPT`, `uiInputMessageRenameLoadout` -> `INPUT_FRONTEND_Y`. `uiInputMessageToAccountPicker` is **not** in this store, so the Y on the account-picker prompt is not explained yet.
+- `001C33E000_SafeframeConfig.txt` — safe-frame profiles. `safeframe_prompts` has `SafeframeX="0.9"` and `SafeframeY="0.9"`; `default` is also 0.9; `safeframe_hud` 0.95; `safeframe_main_screen` 1.0. This is the first **file-sourced layout number for where prompts sit**: inside the central 90% of the screen.
+- `001C264910_CTuningFile.txt` — an empty tuning file.
+
 ### Failed experiments
 
 - Linear (row-major) decoding of any resource: wrong, all data is swizzled.

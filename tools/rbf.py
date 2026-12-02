@@ -2,7 +2,7 @@
 
 Layout, worked out from the files themselves:
 
-  "RBF0", u16 0xFFFB, u32 1
+  "RBF0", u16 0xFFFB, u32 1      (three files have u16 0 here instead)
   root:    u16 name_len, name, 6-byte node header
   then a stream of u16 tags. Low 12 bits = name index, high 4 bits = type.
     0xFFFF           end of the current node
@@ -15,8 +15,10 @@ Layout, worked out from the files themselves:
     type 2/3         boolean true/false
     type 5           never seen in data.rpf; read as three f32 (unverified)
 
-  Check: 1,260 of the 1,263 RBF0 files in data.rpf parse to their exact end
-  with these sizes (the other three have a different header).
+  Three files have u16 0 instead of the 0xFFFB marker; in those, integers and
+  floats are 32-bit.
+
+  Check: all 1,263 RBF0 files in data.rpf parse to their exact end.
 
   python tools/rbf.py <file.rbf> [more ...]        prints a readable tree
 """
@@ -50,10 +52,6 @@ def parse(data):
     if data[:4] != b"RBF0":
         raise ValueError("not an RBF0 file")
     pos = 4
-    marker, version = struct.unpack_from("<HI", data, pos)
-    if marker != 0xFFFB:
-        raise ValueError(f"unexpected header marker {marker:#x}")
-    pos += 6
     names = []
 
     def read_name():
@@ -63,6 +61,15 @@ def parse(data):
         pos += 2 + n
         return text
 
+    wide = True
+    marker = struct.unpack_from("<H", data, pos)[0]
+    if marker == 0xFFFB:
+        pos += 6          # marker, u32 version
+    elif marker == 0:
+        pos += 2          # variant without the marker: the root is tag 0 directly
+        wide = False      # ... and numbers are 32-bit
+    else:
+        raise ValueError(f"unexpected header marker {marker:#x}")
     names.append(read_name())
     root = Node(names[0])
     pos += 6
@@ -97,11 +104,11 @@ def parse(data):
             stack[-1].attrs.append((name, data[pos + 2:pos + 2 + n].decode("latin1")))
             pos += 2 + n
         elif kind == 1:
-            stack[-1].attrs.append((name, struct.unpack_from("<q", data, pos)[0]))
-            pos += 8
+            stack[-1].attrs.append((name, struct.unpack_from("<q" if wide else "<i", data, pos)[0]))
+            pos += 8 if wide else 4
         elif kind == 4:
-            stack[-1].attrs.append((name, round(struct.unpack_from("<d", data, pos)[0], 6)))
-            pos += 8
+            stack[-1].attrs.append((name, round(struct.unpack_from("<d" if wide else "<f", data, pos)[0], 6)))
+            pos += 8 if wide else 4
         elif kind == 5:
             stack[-1].attrs.append((name, tuple(round(v, 6) for v in struct.unpack_from("<3f", data, pos))))
             pos += 12
