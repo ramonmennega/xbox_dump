@@ -383,6 +383,90 @@ The actual semantic purpose is unknown.
 
 ---
 
+## Milestone 6 — Texture format and layout (2 December 2026 update)
+
+**Status: Largely done for `ttdb_graphics.ttpf`. Evidence levels are given per finding.**
+
+Tools: `tools/ttpf.py`, `tools/export_spans.py`, `tools/gfx10.py`, `tools/bcdecode.py`, `tools/preview_spans.py` (Python, read-only on the dump).
+
+### ETPF record layout — strong candidate
+
+The four u32 values per record decode as follows (same layout as `src/etpf.rs`):
+
+```text
+A: width-1 (14 bits) | height-1 (14 bits) | packed_mips (4 bits)
+B: non_tail_mips (3) | DXGI format (7) | depth_or_slices-1 (11) | dimension (2) | mode (9)
+C: page (21 bits) | stream_meta (11 bits)        virtual_base = page * 4096
+D: tail, zero for 907 of 912 records
+```
+
+The ETPF header also holds a version at `0x04` (634). The page index is 21 bits, not 16: `ID & 0xFFFF` only works on small containers.
+
+Support: with this layout every one of the 912 spans is at least as large as its full mip chain, and a Gfx10 size model reproduces 909 of 912 span sizes to the byte.
+
+### Resources span several chunks — confirmed
+
+A resource runs from its `virtual_base` to the next greater `virtual_base`. The 912 spans cover all 125,628,416 mapped bytes of the 1,548 payload chunks. The earlier `resource_dumps/` export held only the first chunk of each resource; `resource_spans/` holds the full spans.
+
+20 spans contain BCPack chunks that the Python tools cannot decode (zero-filled, flagged in `span_index.csv`). The codec number matches the format in every case: codec 1 on BC1, 3 on BC3, 5 on BC5, 7 on BC7.
+
+### Formats in this container
+
+| Format | Records |
+| --- | ---: |
+| RGBA8 | 765 |
+| BC1 / BC1 sRGB | 46 / 10 |
+| BC4 | 41 |
+| BC7 / BC7 sRGB | 23 / 8 |
+| BGRA8 | 9 |
+| BC5 | 4 |
+| RGBA16F | 3 |
+| BC3 | 2 |
+| R16F | 1 |
+
+### BC4 — confirmed
+
+Entries 81, 96 and 109 are 1024x1024 BC4 by descriptor, by size, and by picture: after detiling they are font atlases. The earlier grayscale previews were the right format read in the wrong order (the data is swizzled).
+
+### Memory layout — strong candidate
+
+The data is tiled in the Gfx10 standard-swizzle style:
+
+- Mode 0 and 1 use 64 KiB blocks; modes 2, 4, 6 and 18 use 4 KiB blocks.
+- The mip chain is stored in reverse: the mip-tail block first, mip 0 last.
+- Arrays (mode 1) store all tail blocks first, then the mip 0 planes.
+- Bit patterns per element size are in `tools/gfx10.py`. The 64 KiB patterns and the 4-byte 4 KiB pattern were recovered by a smoothness search; the 8- and 16-byte 4 KiB patterns were checked by clean decodes (records 43 and 7).
+
+None of this has been checked against AMD's addrlib source yet.
+
+### Preview results (`span_previews/preview_index.csv`)
+
+| Status | Records |
+| --- | ---: |
+| Previewed, layout verified by size model | 118 |
+| Previewed but not pictures (small uncompressed mode-2 records) | 771 |
+| Skipped: undecoded BCPack chunks | 20 |
+| Skipped: size model mismatch (records 86, 177, 901) | 3 |
+
+About 35 of the 118 were inspected by eye and all were clean. The 771 small mode-2 RGBA8/BGRA8/float records decode to horizontal streaks that stop part-way down, so they are probably data rather than pictures, or use another layout: **unknown**.
+
+### Failed experiments
+
+- Linear (row-major) decoding of any resource: wrong, all data is swizzled.
+- The 4 KiB bit patterns applied to 64 KiB blocks: wrong, the low bits differ.
+- Per-slice mip chains for arrays: wrong, tails are grouped first.
+
+### Open items
+
+- [ ] BCPack modes 3, 5 and 7 (128 chunks here); mode 1 exists only in Rust.
+- [ ] What the 771 small mode-2 uncompressed records are.
+- [ ] Cube maps with a non-tail mip (records 86, 177) and the R16F array (901).
+- [ ] Meaning of `stream_meta` (its low bits equal the page count of the packed part in the cases checked), `tail`, and the data after the record table in the ETPF block.
+- [ ] Port the layout from `tools/gfx10.py` into `src/gfx10_tile.rs` (still a pass-through) and wire `etpf.rs` / `texture.rs` into the viewer.
+- [ ] Run the tools on the other `.ttpf` files, `ttdb_ui.ttpf` first.
+
+---
+
 # 5. Current findings and open questions
 
 The following points are established or still under investigation.
@@ -393,14 +477,14 @@ The following points are established or still under investigation.
 | Is the first chunk ETPF metadata?                    | Confirmed                     |
 | Are there 912 ETPF records?                          | Confirmed                     |
 | Do all 912 records map to payload chunks?            | Confirmed in current tests    |
-| Can all 912 referenced resources be exported?        | Confirmed in current tests    |
+| Can all 912 referenced resources be exported?        | Full spans: 892 complete, 20 need BCPack |
 | Are entries 81, 96 and 109 grayscale after decoding? | Confirmed                     |
-| Is BC4_UNORM the correct texture format?             | Strong candidate, unconfirmed |
-| Are all resource dimensions known?                   | No                            |
-| Are Descriptor A and B understood?                   | No                            |
+| Is BC4_UNORM the correct texture format?             | Confirmed (entries 81/96/109 are font atlases) |
+| Are all resource dimensions known?                   | Yes, from the descriptor (strong candidate) |
+| Are Descriptor A and B understood?                   | Mostly (strong candidate); `stream_meta` and `tail` open |
 | Is the complete BCPack implementation validated?     | No                            |
 | Are model and material formats identified?           | No                            |
-| Are UI assets identified?                            | No                            |
+| Are UI assets identified?                            | Font atlases found in ttdb_graphics; ttdb_ui not examined |
 | Can the original main menu be reconstructed?         | Not yet                       |
 
 ---
@@ -611,6 +695,9 @@ Use these labels throughout future reports:
 | `texture_candidates/`               | Candidate texture resources    |
 | `texture_previews/`                 | Decoded image previews         |
 | `ttpf_reports/`                     | Container and metadata reports |
+| `tools/`                            | Python span export, detiling and preview tools |
+| `resource_spans/`                   | Full-span resource binaries and `span_index.csv` |
+| `span_previews/`                    | Detiled mip 0 previews and `preview_index.csv` |
 
 The exact paths should be updated if the project structure changes.
 
@@ -632,9 +719,14 @@ We have successfully:
 - Identified three 512 KiB resources that decode into different grayscale 1024×1024 images using the current BC4 decoder.
 - Identified repeated compressed blocks and row-aligned patterns in one of those resources.
 
+Later on 2 December (see the Milestone 6 update):
+
+- Decoded the ETPF record layout and exported all 912 resources as full spans.
+- Recovered the swizzle layout and produced 118 verified previews; BC4 is confirmed.
+
 **Current next task:**
 
-Validate the BC4 interpretation and investigate texture memory layout before expanding the texture decoder to the complete resource collection.
+Finish BCPack modes 3, 5 and 7, port the layout into the Rust code, then run the pipeline on `ttdb_ui.ttpf`.
 
 ---
 
