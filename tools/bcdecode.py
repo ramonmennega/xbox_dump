@@ -36,7 +36,7 @@ def to_image(name, width, height, data):
         peak = max(float(np.percentile(f[..., :3], 99.5)), 1e-6)
         out = (np.clip(f[..., :3] / peak, 0, 1) * 255).astype(np.uint8)
         return Image.fromarray(out if ch == 4 else out[..., 0])
-    if name == "R8":
+    if name in ("R8", "A8"):
         return Image.frombytes("L", (width, height), data[: width * height])
     if name in DDS_DXGI:
         w4, h4 = (width + 3) // 4 * 4, (height + 3) // 4 * 4

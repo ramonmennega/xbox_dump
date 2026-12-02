@@ -8,10 +8,10 @@
 !/texture_previews/texture_index.csv
 /texture_candidates/
 /bcpack_mode1_samples/*.bin
-/resource_spans/*
-!/resource_spans/span_index.csv
-/span_previews/*
-!/span_previews/preview_index.csv
+/resource_spans*/*
+!/resource_spans*/span_index.csv
+/span_previews*/*
+!/span_previews*/preview_index.csv
 /*.png
 *.bin
 __pycache__/

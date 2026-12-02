@@ -450,6 +450,28 @@ None of this has been checked against AMD's addrlib source yet.
 
 About 35 of the 118 were inspected by eye and all were clean. The 771 small mode-2 RGBA8/BGRA8/float records decode to horizontal streaks that stop part-way down, so they are probably data rather than pictures, or use another layout: **unknown**.
 
+### Second container: `ttdb_ui.ttpf` (845 MB, 10,013 records)
+
+The same tools ran unchanged on the UI container.
+
+| Check | Result |
+| --- | --- |
+| ETPF version | 634 |
+| Spans exported (`resource_spans_ui/`) | 10,013, covering all 1,390,243,840 mapped bytes |
+| Size model matches span size | 9,997 of 9,997 records with a known format |
+| Complete (zlib/raw only) | 6,547 |
+| Need BCPack | 3,466 (2,685 BC1 on codec 1, 738 BC7 on codec 7, 43 BC4 on codec 4) |
+| Previews written (`span_previews_ui/`) | 6,534, plus 9 unverified uncompressed mode-2 |
+| No swizzle table | 4 (1-byte A8 in 64 KiB blocks) |
+
+Formats: BC1 3,801, BC7 3,383, BC7 sRGB 1,828, BC3 928, BC4 57, A8 (DXGI 65) 16. Modes: 0, 2 and 4 only; no arrays.
+
+A random sample of 36 previews across the 12 largest size/format groups was inspected by eye and all 36 were clean (icons, portraits, vehicle shots, in-game web pages, cards). This raises the layout from "fits one file" to "fits two files": still **strong candidate** until checked against addrlib.
+
+Codec 4 on BC4 is new here, so the rule "BCPack codec number = BCn format" now holds for 1, 3, 4, 5 and 7.
+
+The records have no names in what has been decoded so far, so main-menu assets cannot yet be picked out except by looking.
+
 ### Failed experiments
 
 - Linear (row-major) decoding of any resource: wrong, all data is swizzled.
@@ -463,7 +485,10 @@ About 35 of the 118 were inspected by eye and all were clean. The 771 small mode
 - [ ] Cube maps with a non-tail mip (records 86, 177) and the R16F array (901).
 - [ ] Meaning of `stream_meta` (its low bits equal the page count of the packed part in the cases checked), `tail`, and the data after the record table in the ETPF block.
 - [ ] Port the layout from `tools/gfx10.py` into `src/gfx10_tile.rs` (still a pass-through) and wire `etpf.rs` / `texture.rs` into the viewer.
-- [ ] Run the tools on the other `.ttpf` files, `ttdb_ui.ttpf` first.
+- [x] Run the tools on `ttdb_ui.ttpf`.
+- [ ] Run the tools on the remaining `.ttpf` files.
+- [ ] Find where resource names or hashes live, so menu assets can be found by name.
+- [ ] 64 KiB swizzle pattern for 1-byte elements (4 A8 records in `ttdb_ui`).
 
 ---
 
@@ -484,7 +509,7 @@ The following points are established or still under investigation.
 | Are Descriptor A and B understood?                   | Mostly (strong candidate); `stream_meta` and `tail` open |
 | Is the complete BCPack implementation validated?     | No                            |
 | Are model and material formats identified?           | No                            |
-| Are UI assets identified?                            | Font atlases found in ttdb_graphics; ttdb_ui not examined |
+| Are UI assets identified?                            | 6,534 of 10,013 `ttdb_ui` textures previewed; unnamed, menu assets not yet singled out |
 | Can the original main menu be reconstructed?         | Not yet                       |
 
 ---
@@ -696,8 +721,8 @@ Use these labels throughout future reports:
 | `texture_previews/`                 | Decoded image previews         |
 | `ttpf_reports/`                     | Container and metadata reports |
 | `tools/`                            | Python span export, detiling and preview tools |
-| `resource_spans/`                   | Full-span resource binaries and `span_index.csv` |
-| `span_previews/`                    | Detiled mip 0 previews and `preview_index.csv` |
+| `resource_spans/`, `resource_spans_ui/` | Full-span resource binaries and `span_index.csv` |
+| `span_previews/`, `span_previews_ui/` | Detiled mip 0 previews and `preview_index.csv` |
 
 The exact paths should be updated if the project structure changes.
 
@@ -726,7 +751,7 @@ Later on 2 December (see the Milestone 6 update):
 
 **Current next task:**
 
-Finish BCPack modes 3, 5 and 7, port the layout into the Rust code, then run the pipeline on `ttdb_ui.ttpf`.
+BCPack is now the main blocker: 3,466 of the 10,013 `ttdb_ui` textures need it (mostly mode 1, which `bcpack-rs` already decodes from Rust). After that: resource names, then porting the layout into the Rust code.
 
 ---
 

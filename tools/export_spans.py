@@ -28,34 +28,42 @@ def main():
               for i, b in enumerate(bases)}
     by_virtual = {c.virtual: c for c in rds.chunks}
 
-    rows, complete, short = [], 0, 0
+    rows, complete, short, written = [], 0, 0, 0
     for r in records:
         if r.unmapped:
             continue
-        end, pos, data, codecs, missing = end_of[r.virtual_base], r.virtual_base, bytearray(), [], 0
+        end, pos, chunks = end_of[r.virtual_base], r.virtual_base, []
         while pos < end:
-            chunk = by_virtual[pos]
-            decoded = rds.decode(chunk)
-            if decoded is None:
-                decoded, missing = bytes(chunk.size), missing + chunk.size
-            data += decoded
-            codecs.append(chunk.codec)
-            pos += chunk.size
+            chunks.append(by_virtual[pos])
+            pos += chunks[-1].size
+        codecs = [c.codec for c in chunks]
+        missing = sum(c.size for c in chunks if c.codec not in (0, 8))
+        name = FORMATS.get(r.fmt, (f"DXGI{r.fmt}", 0, 0))[0]
+        fname = f"record_{r.index:05d}_{name}_{r.width}x{r.height}.bin"
+        target = out / fname
+        span = end - r.virtual_base
+        # Resumable: an existing file of the right size is kept as it is.
+        if not (target.exists() and target.stat().st_size == span):
+            data = bytearray()
+            for chunk in chunks:
+                decoded = rds.decode(chunk)
+                data += bytes(chunk.size) if decoded is None else decoded
+            tmp = target.with_suffix(".part")
+            tmp.write_bytes(data)
+            tmp.replace(target)
+            written += 1
         if pos != end:
             raise ValueError(f"record {r.index}: chunks overrun span")
 
-        name = FORMATS.get(r.fmt, (f"DXGI{r.fmt}", 0, 0))[0]
         chain = (sum(mip_bytes(r.width, r.height, r.fmt, l) for l in range(r.mip_count)) * r.depth
                  if r.fmt in FORMATS else 0)
-        fname = f"record_{r.index:03d}_{name}_{r.width}x{r.height}.bin"
-        (out / fname).write_bytes(data)
         complete += missing == 0
-        short += len(data) < chain
+        short += span < chain
         rows.append([
             r.index, f"{r.a:08X}", f"{r.b:08X}", f"{r.c:08X}", f"{r.d:08X}",
             name, r.fmt, r.width, r.height, r.depth, r.dimension, r.mode,
             r.packed_mips, r.non_tail_mips, r.page, r.stream_meta,
-            len(data), chain, len(codecs),
+            span, chain, len(codecs),
             "+".join(str(c) for c in sorted(set(codecs))),
             missing, "yes" if missing == 0 else "no", fname,
         ])
@@ -69,7 +77,7 @@ def main():
         w.writerows(rows)
 
     print(f"ETPF version {version}, {len(records)} records")
-    print(f"exported {len(rows)} spans to {out}")
+    print(f"exported {len(rows)} spans to {out} ({written} written this run)")
     print(f"complete: {complete}, with undecoded BCPack chunks: {len(rows) - complete}")
     print(f"spans shorter than the linear mip chain: {short}")
     print(f"total bytes: {sum(r[16] for r in rows)} of {rds.virtual_size - bases[0]} mapped")
