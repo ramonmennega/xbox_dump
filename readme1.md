@@ -492,7 +492,7 @@ Results with BCPack enabled:
 
 **Swizzle patterns — confirmed.** The four BC patterns in `tools/gfx10.py` (8- and 16-byte elements, 4 KiB and 64 KiB) are bit-for-bit the same as the ones in `bcpack-rs` (`src/ttpf.rs`), which were found independently. The 4-byte patterns have no outside reference and stay a strong candidate.
 
-**Pixel comparison with `bcpack ttpf-export`.** On a sample of about 85 textures from both containers, every mode-0 and mode-4 texture matched: identical for BC3/BC4/BC7, at most 1 level apart for BC1 (two BC1 decoders rounding differently). For mode-2 textures in `ttdb_ui` the two disagree, and by eye ours is the correct one (clean icons and photos; the reference output is shrunken with garbage below). The difference is the mip count: we use `packed_mips + non_tail_mips`, the reference uses `packed_mips + 1`.
+**Pixel comparison with `bcpack ttpf-export`.** On a sample of 78 textures from both containers, every mode-0 and mode-4 texture matched: identical for BC3/BC4/BC7, at most 1 level apart for BC1 (two BC1 decoders rounding differently). For mode-2 textures in `ttdb_ui` the two disagree, and by eye ours is the correct one (clean icons and photos; the reference output is shrunken with garbage below). The difference is the mip count: we use `packed_mips + non_tail_mips`, the reference uses `packed_mips + 1`.
 
 **BC1 through BCPack is a reconstruction, not a bit-exact copy.** `bcpack-rs` documents its BC1 tables as fitted (about 35 dB against the plain mips). BC3/BC4/BC5/BC7 are documented as byte-identical to a reference decoder. 35 BCPack previews (BC1, BC4, BC7) were inspected by eye and all were clean.
 
