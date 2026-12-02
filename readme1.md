@@ -950,7 +950,22 @@ Field order equals the screen files' LayoutParams: margins, maxWidth, maxHeight,
 - Property meanings (from the values, **strong candidates**): `5348` label, `534C` description, `5374` subheader, `537C` setting id (unique), `4AC4` number of slider steps (10, 20, 5), `53A0` small integer, probably the default value, `4ABC` 2/3, `5380` a grouping hash (same for Audio and Screen Narration; not the tab). Others (`5378`, `BBA0`, `4AC0`, `5408`, ...) are **unknown**.
 - The objects are listed **in display order** as runs of vtable pointers inside a compiled data blob in `.data` (`0x06C30EC8` - `0x06C37B60`). Each run is one list; it is preceded by a block header with a hash and a size and pointers to other blocks. 35 lists, e.g. Audio (15 items: Volume, Narration, Setup), camera (19 + 3 + 7), Control Scheme (2), sensitivity (11 controller, 11 mouse), Inverted Controls (6), Vibration (1), assists (6), Accessibility (25), Controller Features (7), HUD (7 + 5 + 37 + 3 + 7), Display (26), Autosave/Units/Language (12), HDR (25), and account lists whose labels are in other text tables.
 - `tools/settings_decode.py <exe> <SETTINGS table> [english_main_table.csv] [out.json]` does all of this (19 s) and writes `rpf_out/settings_menu.json` (not in git).
-- **Open:** how lists are grouped into the six tabs (Controller, Gameplay, Display, UI, Audio, Account): the block headers and their pointers are not decoded yet. Also open: control type per item, value ranges, option lists.
+- **Tabs — confirmed.** The function at `0x1423A5592` (file `0x023A4992`) adds the categories in order with one call each to `0x1423A5790`: a category id (written to the stack), a hash in `r8` (not a text label; icon or page id?), the label hash in `r9`:
+
+  | Order | Category id | Label |
+  | --- | --- | --- |
+  | 1 | `1B243ADF` | Control Scheme (`67E19153`, main table) |
+  | 2 | `85556C49` | Controller |
+  | 3 | `BD09C566` | Gameplay |
+  | 4 | `8CB118F1` | Display |
+  | 5 | `E1FAE40B` | UI |
+  | 6 | `B2A81841` | Camera (`41E83561`, main table) |
+  | 7 | `B86613FF` | Audio |
+  | 8 | `5926D505` | Account (only added when the check at `0x14220EE40` returns false) |
+
+  The category ids are the values of property `5380`, so `5380` is a setting's **tab**. About 100 settings carry it, in blob order, e.g. Audio: the 15 audio items plus Screen Narration and its Volume, Speed and Voice; Gameplay: the six aim assists, then Accessibility, Movement and Combat (23); Display: Visual Effects, Safe Zone, High Contrast Shaders, HDR, Brightness Calibration; UI: Scaling & Readability, Units of Measurement, Language; Camera: Weapon Sway, Camera Shake, Phone Display (with its choices First Person / Cinematic).
+- Some tab entries have only a subheader and no label: **links to sub-pages**, e.g. Controller: Aim & Look Sensitivity, Controller Features; UI: Player & Vehicle Status, Navigation, HUD, Activities, Prompts. The sub-lists (sensitivity, controller features, minimap/compass, player vitals, the HUD lists) carry no `5380`.
+- **Open:** where the ~190 settings without `5380` go (the camera follow settings, for example, are surely on the Camera tab), which list each link opens, the control type per setting, value ranges and option lists. Next step: the code that builds a tab's list (it must query property `5380` through the accessors) and the block headers in front of each list.
 
 
 ### Failed experiments
