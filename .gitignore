@@ -14,3 +14,4 @@
 !/span_previews/preview_index.csv
 /*.png
 *.bin
+__pycache__/
