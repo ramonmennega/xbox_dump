@@ -7,7 +7,8 @@ Writes menu_rebuild/prompt_row_font<id>.svg and .png, and menu_rebuild/prompt_as
 the row itself so the player name and the narration state can change.
 
 Every input is listed below with where it comes from. FILE = read from the
-game files. SHOT = measured from the owner's reference screenshot, because
+game files. STYLE = read from the style sheet; its meaning is a strong candidate
+(see readme1.md). SHOT = measured from the owner's reference screenshot, because
 no file value is known yet. ASSUMED = a layout rule chosen here, neither read
 nor measured; check it against the screenshot. Nothing else is used.
 """
@@ -32,8 +33,8 @@ FONT_ID = int(sys.argv[1]) if len(sys.argv) > 1 else 16   # NOT CONFIRMED: which
 UPPERCASE = True                     # SHOT
 TEXT_RGBA = (255, 255, 255, 255)     # SHOT (file gives only the name COLOR_TEXT_LIGHT_EMPHASIS_XHIGH)
 BACKGROUND = (32, 32, 44)            # SHOT
-CAP_HEIGHT = 22                      # SHOT: height of a capital letter, px at 1080p
-ICON_SIZE = 30                       # SHOT: icon diameter, px at 1080p (the file's own size is 64)
+TEXT_SIZE = 84 / 2                   # STYLE: BUTTON_PROMPT_TEXT_NEUTRAL_ENABLED size 84 = line height in 2160 units (was SHOT: 22 px capitals)
+ICON_SIZE = 64 / 2                   # STYLE: BUTTON_PROMPT_ICON_ENABLED value 64 in 2160 units (was SHOT: 30 px)
 GAP_LABEL_ICON = 14                  # SHOT
 GAP_PROMPTS = 22                     # SHOT
 
@@ -47,8 +48,8 @@ def main():
     _, tags = gfx.read_tags(lib)
     font = next(f for f in gfx.read_fonts(lib, tags) if f["id"] == FONT_ID)
     glyphs = gfx.font_glyphs(lib, font["pos"])
-    cap = -min(seg[2] for c in glyphs[ord("H")] for seg in c)          # FILE: height of "H" in font units
-    scale = CAP_HEIGHT / cap
+    scale = TEXT_SIZE / (font["ascent"] + font["descent"])             # line height -> font units
+    CAP_HEIGHT = -min(seg[2] for c in glyphs[ord("H")] for seg in c) * scale   # FILE: height of "H"
     shapes, sprites, exports, _ = gfx_shapes.read_movie((GFX / "00117D7000_input_icons.gfx").read_bytes())
     by_name = {name: cid for cid, name in exports.items()}
 
@@ -102,6 +103,7 @@ def main():
     write_png(out.with_suffix(".png"), layers)
     icons = {name: icon_layers(name, 0, 0) for name in sorted(by_name) if name.startswith("Main_Button_")}
     write_assets_js(ROOT / "menu_rebuild" / "prompt_assets.js", font, glyphs, scale, baseline, icon_top, right, icons)
+    print(f"capital height {CAP_HEIGHT:.1f} px, icon {ICON_SIZE} px at 1080p")
 
 
 def loop_d(loops, fmt="{:.2f}"):
@@ -115,7 +117,7 @@ def write_assets_js(out, font, glyphs, scale, baseline, icon_top, right, icons):
         "stage": STAGE, "background": BACKGROUND, "uppercase": UPPERCASE, "text_rgba": TEXT_RGBA,
         "icon_size": ICON_SIZE, "gap_label_icon": GAP_LABEL_ICON, "gap_prompts": GAP_PROMPTS,
         "right": right, "baseline": baseline, "icon_top": icon_top, "prompts": PROMPTS,
-        "font": {"id": FONT_ID, "name": font["name"], "scale": scale,
+        "font": {"id": FONT_ID, "name": font["name"], "scale": scale, "ascent": font["ascent"], "descent": font["descent"],
                  "glyphs": {c: {"a": font["advance"].get(c, 0), "d": loop_d(glyphs.get(c, []), "{:g}")} for c in codes}},
         "icons": {name: [{"rgba": rgba, "d": loop_d(loops)} for rgba, loops in parts] for name, parts in icons.items()},
     }

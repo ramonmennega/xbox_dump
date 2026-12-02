@@ -875,7 +875,34 @@ Not tested end to end: reading chunks straight from a `.ttpf` inside the viewer 
 
 - `tools/convert_bink.py` converts Bink 2 files to MP4 by calling the RAD Video Tools converter on the owner's PC (`radvideo64.exe BinkConv <in.bk2> <out.mp4>`). With no arguments it converts intro movie 177 to `movies_out/menu/menu_intro_movie_177.mp4`. RAD Video Tools are not part of the project; Bink 2 cannot be decoded in the browser or in the Rust viewer because no open decoder exists (FFmpeg still reports "Bink 2 video is not implemented") and RAD's decoder library is licensed with the Bink SDK.
 - **Confirmed by the owner (2 December):** `menu_rebuild/index.html` (draft 3) plays the converted intro and then fades to the menu screen with the three prompts, and it looks right to the owner.
+- Owner (2 December): the game scales the intro video to fit a 1920x1080 window. That matches the 1920x1080 stage of the UI movies; the page shows video and prompts in the same 16:9 box.
+- **Owner (2 December): the Screen Narration (X) prompt only shows on the first launch.** Later launches show two prompts, Account Picker (Y) and Player (A) (owner's second screenshot, 640x361 with the window title bar, running in "Victory" on the PC). The page now does the same: three prompts on its first visit, two after that; `?firstlaunch` forces the first-launch screen, `?reset` makes the next visit a first launch again.
+- **Correction from the owner (2 December): the account picker screen comes before the intro, not after it.** Real start-up order: account picker screen (the prompts) -> pressing A (Player) starts intro movie 177 -> settings menus -> the game itself, which opens with a cutscene. So the screen in both reference screenshots is the account picker screen, and the "menu after the intro" assumed in drafts 1 to 3 does not exist. `menu_rebuild/index.html` is now **draft 4** in that order: prompts first, A or Enter starts the intro, Esc goes back; after the intro a plain placeholder says the settings menus are not rebuilt yet. `?intro` starts with the video.
+- Compare mode in the page: R lays a screenshot of the real screen over the menu, T switches it between half and full opacity, `?ref=<image>` picks the screenshot. The current reference (640x351) is not exactly 16:9, so it is stretched slightly; a full-resolution capture is needed for measuring.
 - Still open for the menu: the exact text and icon size and gaps (the row is about 10% wider than in the screenshot and 33 px further from the right edge), the colour values and the `$font16` font alias (not in the readable part of `data.rpf`), and the timing and length of the fade, which is a 0.6 s stand-in.
+
+### Screens laid out from the game's UI definitions (2 December, night)
+
+The menus are not measured from screenshots any more: the page lays screens out from the decoded `UIScreen` files.
+
+- `tools/ui_export.py <screen> [...]` reads a screen dump (`rpf_out/data_ui/`), resolves its texts (`rpf_out/data_text/ui_labels.csv`) and the styles it uses (`rpf_out/data_styles/stylesheet_001C33F000.txt`: font alias, size, colour names, gradient stops and angle) and writes `menu_rebuild/ui_screens.js` (extracted data, not in git).
+- `menu_rebuild/ui_layout.js` lays the element tree out like the game's fwui system describes it, XAML-style: measure and arrange in the 3840x2160 design space, margins, min/max, content modes (`AUTO` = size to content, `RAW` = the given size), alignment, grid rows/columns (`PIXEL`, `AUTO`, proportional), stack panels, viewbox (uniform scale), safe zones. Texts are set with the game's glyphs, with `~n~`, `~b~` and `~INPUT_...~` tokens. The D key outlines every element with its name and lists every stand-in.
+- Vocabulary across all 756 screen, prefab, grid, panel and safe-zone files (inventory, 2 December): 39 element types, most of them `UIRectangle`, `rage__fwuiPanel`, `UIText`, `UIImage`, `rage__fwuiGrid`, `rage__fwuiStackPanel`; 10 layout attributes; 4 content-mode and alignment enums; grid tracks `SIZING_TYPE_PIXEL`, `SIZING_TYPE_AUTO` or proportional.
+
+**Boot screens in the files.** The start-up screens are a group `boot_flow_new` (breadcrumb and policy-text controls, `SCRN_FinalizeOptions`, a boot copy of `SCRN_SDR`) bound to `boot_flow.dataProvider`; the settings menu is entered from start-up through `settings_launcher_flow`, entry point `FromBootFlow`, and `settings_flow` checks whether the app `boot_flow` is active. The `boot_flow` flow block itself is not among the decoded files, so the order of the boot screens is **unknown**.
+
+**First screen: `SCRN_FinalizeOptions`** ("Finish setup?", body text with button tokens, Continue / Back / Settings hotkeys). The page now shows it after the intro (draft 5); A, B and the Menu key lead to plain placeholders.
+
+**Two style values decoded (strong candidates):**
+
+- Text size: the style "size" (`#2A3F3AFD`) is the **line height** (ascent + descent) in 2160-line units. For `BUTTON_PROMPT_TEXT_NEUTRAL_ENABLED` (84) this gives capitals of 22.3 px at 1080p; measured in the screenshot: about 22 px. Read as the em size it would be 29.4 px.
+- Icon size: `BUTTON_PROMPT_ICON_ENABLED` has `#10E237DF = 64`, i.e. 32 px at 1080p; measured: about 30 px; the icon movie's own size is also 64.
+- `tools/build_prompt_row.py` now takes both from the style sheet (tagged STYLE) instead of the screenshot.
+- Gradient angle: -90 runs left to right (`DIVIDER_LIGHT_GRADIENT_FADE_LEFT` / `_FADE_RIGHT` both use -90 and are transparent at opposite ends). Other angles: hypothesis.
+
+**Stand-ins on this screen (listed in the page with D):** colour values (only names are in the files; white for light text and lines, the screenshot background for everything else), the font behind `$font11` and `$font12` (font 16 drawn), the bold variant for `~b~`, the button for `INPUT_16` (an empty ring), the background art `MENU_BACKGROUND_SETTINGS_ART` (its 8-byte reference matches no texture name hash in `ttdb_graphics` or `ttdb_ui`), the hotkey row (drawn like the account picker row, in the order the screen lists the hotkeys), and the screen's `Alpha="0"` start (faded in by an animation in the game).
+
+**Next:** `SCRN_SettingsMenu` needs prefab instances (list items, tab shards) and its list contents, which the game fills at runtime from data.
 
 ### Failed experiments
 
