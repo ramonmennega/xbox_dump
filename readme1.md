@@ -847,6 +847,36 @@ Compared with the reference screenshot:
 - That font 16 is the font `$font16` means is still a **hypothesis**; the letters match the screenshot by eye.
 - `Screen Narration (On)` is built by replacing `Off` in the label; the "On" string has not been looked up in the text tables.
 
+### The viewer decodes `.ttpf` textures (2 December)
+
+The Rust viewer now opens `.ttpf` stores and shows their textures in its window, using the same rules as the verified Python tools:
+
+- `src/gfx10_tile.rs`: port of `tools/gfx10.py` (bit patterns, mip-tail placement, size model, detiling). It was a pass-through before.
+- `src/etpf.rs`: parses the decoded first chunk (as `parse_etpf` in `tools/ttpf.py`), including the name hashes, and computes each record's span.
+- `src/bcpack.rs`: BCPack codecs 3, 4, 5 and 7 added next to BC1, through bcpack-rs (the same library the `bcpack` CLI comes from).
+- `src/texture.rs`: `TextureStore` opens a store, decides per record what `preview_spans.py` decides (format, chunk codecs, swizzle table, size model, arrays), and decodes mip 0 of slice 0 to RGBA with bcpack-rs's block decoders.
+- Viewer: Up/Down step through the textures of the selected store, PageUp/PageDown by 50; `--ttpf <file> [--record n]` or `run_viewer.bat <file.ttpf>` opens one store without scanning.
+
+**Check against the Python previews** (`src/bin/texture_check.rs`, which reads the exported spans and the preview PNGs, read only):
+
+| | Records checked | Result |
+| --- | ---: | --- |
+| `ttdb_graphics` | 912 of 912 | every record Python drew is drawn; RGBA8, BGRA8, BC4, BC5, BC7, RGBA16F identical; BC1/BC3 differ by at most 1 per channel; the same 4 records are skipped (3 size-model mismatches, 1 multi-plane array) |
+| `ttdb_ui` | 663 of 10,013 (records 0-249, 5000-5199, 9813-10012, and all 13 A8 records) | same picture; A8 identical; the same 4 A8 records skipped (no 1-byte 64 KiB pattern) |
+
+The two kinds of difference are decoder conventions, not layout errors:
+
+- BC1/BC3 off by 1: rounding of the interpolated colours differs between Pillow and bcpack-rs.
+- `ttdb_ui` record 212 (BC7 32x32): mip 0 lies on all-zero BC7 blocks, which are invalid. bcpack-rs decodes them as transparent black, as the Direct3D specification says; Pillow as opaque black.
+
+Not tested end to end: reading chunks straight from a `.ttpf` inside the viewer (the check uses the spans exported by `tools/export_spans.py`). That path uses `rds5.rs`, which the probes already use, and the same bcpack-rs decoder as the Python export. The window itself has not been run here; it needs a Windows build on the owner's PC.
+
+### Intro video plays in the menu page (2 December)
+
+- `tools/convert_bink.py` converts Bink 2 files to MP4 by calling the RAD Video Tools converter on the owner's PC (`radvideo64.exe BinkConv <in.bk2> <out.mp4>`). With no arguments it converts intro movie 177 to `movies_out/menu/menu_intro_movie_177.mp4`. RAD Video Tools are not part of the project; Bink 2 cannot be decoded in the browser or in the Rust viewer because no open decoder exists (FFmpeg still reports "Bink 2 video is not implemented") and RAD's decoder library is licensed with the Bink SDK.
+- **Confirmed by the owner (2 December):** `menu_rebuild/index.html` (draft 3) plays the converted intro and then fades to the menu screen with the three prompts, and it looks right to the owner.
+- Still open for the menu: the exact text and icon size and gaps (the row is about 10% wider than in the screenshot and 33 px further from the right edge), the colour values and the `$font16` font alias (not in the readable part of `data.rpf`), and the timing and length of the fade, which is a 0.6 s stand-in.
+
 ### Failed experiments
 
 - Linear (row-major) decoding of any resource: wrong, all data is swizzled.
@@ -859,7 +889,7 @@ Compared with the reference screenshot:
 - [ ] What the 771 small mode-2 uncompressed records are.
 - [ ] Cube maps with a non-tail mip (records 86, 177) and the R16F array (901).
 - [ ] Meaning of `stream_meta` (its low bits equal the page count of the packed part in the cases checked), `tail`, and the data after the record table in the ETPF block.
-- [ ] Port the layout from `tools/gfx10.py` into `src/gfx10_tile.rs` (still a pass-through) and wire `etpf.rs` / `texture.rs` into the viewer.
+- [x] Port the layout from `tools/gfx10.py` into `src/gfx10_tile.rs` and wire `etpf.rs` / `texture.rs` into the viewer (2 December, see "The viewer decodes `.ttpf` textures").
 - [x] Run the tools on `ttdb_ui.ttpf`.
 - [ ] Run the tools on the remaining `.ttpf` files.
 - [x] Find where resource hashes live (u64 table after the descriptors).

@@ -2,7 +2,7 @@
 
 A Windows desktop prototype for inspecting and rendering **individual supported assets** from an extracted Xbox game-dump folder. The application scans the selected directory, builds a preview catalog, and lets you cycle through individual OBJ/GLTF/GLB models and ordinary raster images. Models are loaded on demand, normalized to a common inspection size, and rendered with wgpu on the PC GPU.
 
-> This is not a RAGE Engine emulator and does not yet decode proprietary RAGE/Xbox containers. The scanner can identify many such files, but identification is not decoding. RPF, TTPF, XVD, DDS and RAGE-specific assets need dedicated format research and decoders before their contents can be rendered.
+> This is not a RAGE Engine emulator. Of the proprietary containers it decodes only the textures in `.ttpf` (RDS5) stores, using the layout documented in `readme1.md`. RPF, XVD, DDS, models and other RAGE-specific assets still need format research and decoders before their contents can be rendered.
 
 ## Requirements
 
@@ -39,21 +39,31 @@ $env:XBOX_DUMP_DIR = "F:\xbox_dump\dump_files"
 cargo run --release
 ```
 
-Or use the included batch file:
+Open one texture store directly (no folder scan), optionally starting at a record:
+
+```powershell
+cargo run --release -- --ttpf "F:\xbox_dump\dump_files\data\ttdb\graphics\ttdb_graphics.ttpf" --record 683
+```
+
+Or use the included batch file (it also accepts a `.ttpf` file instead of a folder):
 
 ```powershell
 run_viewer.bat "F:\xbox_dump\dump_files"
 run_viewer.bat "F:\xbox_dump\dump_files" "F:\models\sample.glb"
+run_viewer.bat "F:\xbox_dump\dump_files\data\ttdb\ui\ttdb_ui.ttpf"
 ```
 
 ## Controls
 
 - Right Arrow / Space: next catalog asset
 - Left Arrow: previous catalog asset
+- Down / Up Arrow: next / previous texture inside the selected `.ttpf`
+- Page Down / Page Up: 50 textures forward / back inside the `.ttpf`
 - Hold left mouse button and drag: orbit the 3D view
 - Mouse wheel: zoom
 - Xbox controller D-pad right / A: next asset
 - Xbox controller D-pad left / B: previous asset
+- Xbox controller D-pad down / up: next / previous texture in the `.ttpf`; RB / LB: 50 forward / back
 - Xbox controller left stick: orbit
 - Xbox controller right stick Y: zoom
 - Escape / controller Select: close
@@ -67,6 +77,7 @@ The catalog prioritizes supported 3D models, followed by raster images. The titl
 | OBJ | Loads mesh geometry and renders it; external MTL/material textures are not yet reconstructed |
 | GLTF / GLB | Loads mesh geometry and the first embedded/imported image when available |
 | PNG, JPEG, BMP, GIF, WebP, TIFF, TGA, ICO | Displays the image on the viewer's preview cube |
+| TTPF (RDS5 texture store) | Decodes mip 0 of each texture (Gfx10 detiling, BCPack, BC1/3/4/5/7, RGBA8, BGRA8, R8/A8, RGBA16F/R16F) and shows it on a flat panel; the title bar shows record, format, size, mode and name hash. Records the layout model does not cover are skipped and counted in the console. Textures above 8192 px are halved for display |
 
 Imported model geometry is centered and scaled to fit the inspection camera. This is a basic geometry/texture preview, not a reconstruction of the original game's materials or lighting.
 
@@ -87,7 +98,7 @@ The 224 GB dump is not read into RAM as a single operation. The scan still enume
 
 1. No graphical thumbnail/file-browser panel yet; use the arrow keys to navigate the supported preview catalog.
 2. DDS is identified but not decoded in this build.
-3. RPF/TTPF/XVD and RAGE-specific assets are identified, not unpacked or interpreted.
+3. RPF/XVD and RAGE-specific assets are identified, not unpacked or interpreted. In `.ttpf` stores only textures are decoded, and only mip 0 of slice 0; BC2, BC6H and BCPack codecs 2 and 6 are not decoded.
 4. OBJ MTL material files and their texture maps are not yet reconstructed.
 5. GLTF node transforms, skinning, animation and full PBR material properties are not reconstructed by this basic loader.
 6. Original RAGE shaders, skeletons, streaming and lighting are not reconstructed.

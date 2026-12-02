@@ -1,15 +1,17 @@
-use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
+//! ETPF texture index: the first chunk of an RDS5 (`.ttpf`) store.
+//!
+//! Layout as in `tools/ttpf.py` (`parse_etpf`): "ETPF", u32 version, u32 record
+//! count, u32 descriptor area size, then one 16-byte descriptor per record, then
+//! one u64 name hash per record (MurmurHash3_x64_128 h1, seed 0, lowercase name).
 
 pub const ETPF_MAGIC: [u8; 4] = *b"ETPF";
-pub const EXPECTED_ETPF_VERSION: u32 = 634;
 pub const MAX_ETPF_TEXTURES: u32 = 131_072;
-pub const MAX_TEXTURE_DIM: u32 = 16_384;
 
+#[allow(dead_code)] // kept for the probes and the title bar
 #[derive(Debug, Clone)]
 pub struct EtpfTextureDescriptor {
     pub index: usize,
+    pub raw: [u32; 4],
     pub width: u32,
     pub height: u32,
     pub packed_mips: u32,
@@ -19,197 +21,114 @@ pub struct EtpfTextureDescriptor {
     pub depth_or_slices: u32,
     pub dimension: u32,
     pub mode: u32,
+    pub page: u32,
     pub virtual_base: u64,
     pub stream_meta: u32,
-    pub stream_extra: u32,
     pub is_unmapped: bool,
+    pub name_hash: u64,
 }
 
-#[derive(Debug, Clone)]
-pub struct MappedTextureAllocation {
-    pub descriptor: EtpfTextureDescriptor,
-    pub virtual_start: u64,
-    pub virtual_end: u64,
-}
-
+#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct EtpfIndex {
     pub version: u32,
-    pub texture_count: u32,
     pub descriptor_area_size: u32,
     pub descriptors: Vec<EtpfTextureDescriptor>,
 }
 
-pub fn parse_etpf_index(
-    path: &Path,
-    etpf_offset: u64,
-    file_len: u64,
-) -> Result<EtpfIndex, String> {
-    let hdr_end = etpf_offset
-        .checked_add(16)
-        .ok_or_else(|| "ETPF header offset overflow".to_owned())?;
-    if hdr_end > file_len {
-        return Err("ETPF header exceeds file length".to_owned());
-    }
-
-    let mut file = File::open(path)
-        .map_err(|e| format!("failed opening {} for ETPF index: {e}", path.display()))?;
-    file.seek(SeekFrom::Start(etpf_offset))
-        .map_err(|e| format!("failed seeking to ETPF offset 0x{etpf_offset:X}: {e}"))?;
-
-    let mut hdr = [0u8; 16];
-    file.read_exact(&mut hdr)
-        .map_err(|e| format!("failed reading ETPF header: {e}"))?;
-
-    if hdr[0..4] != ETPF_MAGIC {
-        return Err(format!("invalid ETPF magic: {:02X?}", &hdr[0..4]));
-    }
-
-    let version = u32::from_le_bytes(hdr[0x04..0x08].try_into().unwrap());
-    if version != EXPECTED_ETPF_VERSION {
-        return Err(format!(
-            "unsupported ETPF version {version} (expected {EXPECTED_ETPF_VERSION})"
-        ));
-    }
-
-    let texture_count = u32::from_le_bytes(hdr[0x08..0x0c].try_into().unwrap());
-    let descriptor_area_size = u32::from_le_bytes(hdr[0x0c..0x10].try_into().unwrap());
-
-    if texture_count > MAX_ETPF_TEXTURES {
-        return Err(format!("ETPF texture_count too large: {texture_count}"));
-    }
-
-    let required_bytes = u64::from(texture_count)
-        .checked_mul(16)
-        .ok_or_else(|| "ETPF descriptor table size overflow".to_owned())?;
-
-    if u64::from(descriptor_area_size) < required_bytes {
-        return Err(format!(
-            "ETPF descriptor_area_size ({descriptor_area_size}) smaller than {texture_count} * 16 ({required_bytes})"
-        ));
-    }
-
-    let desc_start = hdr_end;
-    let desc_end = desc_start
-        .checked_add(u64::from(descriptor_area_size))
-        .ok_or_else(|| "ETPF descriptor area end overflow".to_owned())?;
-    if desc_end > file_len {
-        return Err(format!(
-            "ETPF descriptor area 0x{desc_start:X}..0x{desc_end:X} exceeds file_len {file_len}"
-        ));
-    }
-
-    file.seek(SeekFrom::Start(desc_start))
-        .map_err(|e| format!("failed seeking to ETPF descriptors: {e}"))?;
-    let mut raw_descs = vec![0u8; (texture_count as usize) * 16];
-    file.read_exact(&mut raw_descs)
-        .map_err(|e| format!("failed reading ETPF descriptors: {e}"))?;
-
-    let mut descriptors = Vec::with_capacity(texture_count as usize);
-    for i in 0..(texture_count as usize) {
-        let base = i * 16;
-        let a = u32::from_le_bytes(raw_descs[base..base + 4].try_into().unwrap());
-        let b = u32::from_le_bytes(raw_descs[base + 4..base + 8].try_into().unwrap());
-        let c = u32::from_le_bytes(raw_descs[base + 8..base + 12].try_into().unwrap());
-        let d = u32::from_le_bytes(raw_descs[base + 12..base + 16].try_into().unwrap());
-
-        let width = (a & 0x3fff) + 1;
-        let height = ((a >> 14) & 0x3fff) + 1;
+impl EtpfTextureDescriptor {
+    /// Decodes one 16-byte descriptor (the four u32 words a, b, c, d) and its name hash.
+    pub fn from_raw(index: usize, raw: [u32; 4], name_hash: u64) -> Self {
+        let [a, b, c, _] = raw;
         let packed_mips = a >> 28;
-
-        let non_tail_mips = b & 0x7;
-        let mip_count = packed_mips + non_tail_mips;
-        let dxgi_format = (b >> 3) & 0x7f;
-        let depth_or_slices = ((b >> 10) & 0x7ff) + 1;
-        let dimension = (b >> 21) & 0x3;
-        let mode = b >> 23;
-
-        let vpage = c & 0x1f_ffff;
-        let virtual_base = u64::from(vpage) * 4096;
-        let stream_meta = c >> 21;
-        let stream_extra = d;
-
-        let is_unmapped = virtual_base == 0 || vpage == 0x1f_ffff;
-
-        descriptors.push(EtpfTextureDescriptor {
-            index: i,
-            width,
-            height,
+        let non_tail_mips = b & 7;
+        let page = c & 0x1F_FFFF;
+        Self {
+            index,
+            raw,
+            width: (a & 0x3FFF) + 1,
+            height: ((a >> 14) & 0x3FFF) + 1,
             packed_mips,
             non_tail_mips,
-            mip_count,
-            dxgi_format,
-            depth_or_slices,
-            dimension,
-            mode,
-            virtual_base,
-            stream_meta,
-            stream_extra,
-            is_unmapped,
-        });
+            mip_count: packed_mips + non_tail_mips,
+            dxgi_format: (b >> 3) & 0x7F,
+            depth_or_slices: ((b >> 10) & 0x7FF) + 1,
+            dimension: (b >> 21) & 3,
+            mode: b >> 23,
+            page,
+            virtual_base: u64::from(page) * 4096,
+            stream_meta: c >> 21,
+            is_unmapped: page == 0 || page == 0x1F_FFFF,
+            name_hash,
+        }
     }
-
-    Ok(EtpfIndex {
-        version,
-        texture_count,
-        descriptor_area_size,
-        descriptors,
-    })
 }
 
-/// Resolves virtual spans from each mapped descriptor's `virtual_base` to the next
-/// greater mapped `virtual_base`, or to `rds5_virtual_size` for the final span.
-pub fn resolve_mapped_allocations(
-    descriptors: &[EtpfTextureDescriptor],
-    rds5_virtual_size: u64,
-) -> Result<Vec<MappedTextureAllocation>, String> {
-    let mut mapped: Vec<&EtpfTextureDescriptor> = descriptors
-        .iter()
-        .filter(|d| !d.is_unmapped)
-        .collect();
+fn u32_at(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
+}
 
-    mapped.sort_by_key(|d| d.virtual_base);
-
-    let mut out = Vec::with_capacity(mapped.len());
-    for (idx, desc) in mapped.iter().enumerate() {
-        if desc.width == 0 || desc.height == 0 || desc.width > MAX_TEXTURE_DIM || desc.height > MAX_TEXTURE_DIM {
-            return Err(format!(
-                "descriptor {} has invalid dimensions {}x{}",
-                desc.index, desc.width, desc.height
-            ));
-        }
-        if desc.mip_count == 0 || desc.mip_count > 16 {
-            return Err(format!(
-                "descriptor {} has invalid mip_count {}",
-                desc.index, desc.mip_count
-            ));
-        }
-        if desc.virtual_base >= rds5_virtual_size {
-            return Err(format!(
-                "descriptor {} virtual_base 0x{:X} >= rds5_virtual_size 0x{:X}",
-                desc.index, desc.virtual_base, rds5_virtual_size
-            ));
-        }
-
-        let next_greater_base = mapped[idx + 1..]
-            .iter()
-            .find(|other| other.virtual_base > desc.virtual_base)
-            .map(|other| other.virtual_base)
-            .unwrap_or(rds5_virtual_size);
-
-        if next_greater_base <= desc.virtual_base {
-            return Err(format!(
-                "descriptor {} has empty virtual span 0x{:X}..0x{:X}",
-                desc.index, desc.virtual_base, next_greater_base
-            ));
-        }
-
-        out.push(MappedTextureAllocation {
-            descriptor: (*desc).clone(),
-            virtual_start: desc.virtual_base,
-            virtual_end: next_greater_base,
-        });
+/// Parses the decoded ETPF chunk (chunk 0 of the store).
+pub fn parse_etpf(meta: &[u8]) -> Result<EtpfIndex, String> {
+    if meta.len() < 16 || meta[0..4] != ETPF_MAGIC {
+        return Err("first chunk is not ETPF".to_owned());
     }
+    let version = u32_at(meta, 4);
+    let count = u32_at(meta, 8);
+    let descriptor_area_size = u32_at(meta, 12);
+    if count > MAX_ETPF_TEXTURES {
+        return Err(format!("ETPF record count too large: {count}"));
+    }
+    let count = count as usize;
+    let hashes = 16 + count * 16;
+    if meta.len() < hashes + count * 8 {
+        return Err(format!("ETPF chunk too short for {count} records ({} bytes)", meta.len()));
+    }
+    let mut descriptors = Vec::with_capacity(count);
+    for i in 0..count {
+        let at = 16 + i * 16;
+        let raw = [u32_at(meta, at), u32_at(meta, at + 4), u32_at(meta, at + 8), u32_at(meta, at + 12)];
+        let hash = u64::from_le_bytes(meta[hashes + i * 8..hashes + i * 8 + 8].try_into().unwrap());
+        descriptors.push(EtpfTextureDescriptor::from_raw(i, raw, hash));
+    }
+    Ok(EtpfIndex { version, descriptor_area_size, descriptors })
+}
 
-    Ok(out)
+/// For every mapped record, its span: from its `virtual_base` to the next greater
+/// mapped `virtual_base`, or to the end of the virtual stream. Unmapped records get `None`.
+pub fn record_spans(descriptors: &[EtpfTextureDescriptor], virtual_size: u64) -> Vec<Option<(u64, u64)>> {
+    let mut bases: Vec<u64> = descriptors.iter().filter(|d| !d.is_unmapped).map(|d| d.virtual_base).collect();
+    bases.sort_unstable();
+    bases.dedup();
+    descriptors
+        .iter()
+        .map(|d| {
+            if d.is_unmapped {
+                return None;
+            }
+            let i = bases.binary_search(&d.virtual_base).ok()?;
+            Some((d.virtual_base, bases.get(i + 1).copied().unwrap_or(virtual_size)))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_record_1_of_ttdb_graphics() {
+        // span_index.csv: descriptor_a 1007C03F, descriptor_b 012000E0, id 0000000D -> RGBA8 64x32, mode 2, page 13.
+        let mut meta = Vec::new();
+        meta.extend_from_slice(b"ETPF");
+        for v in [634u32, 1, 16, 0x1007_C03F, 0x0120_00E0, 0x0000_000D, 0] {
+            meta.extend_from_slice(&v.to_le_bytes());
+        }
+        meta.extend_from_slice(&0x0074_FB2A_5C06_4239u64.to_le_bytes());
+        let idx = parse_etpf(&meta).unwrap();
+        let d = &idx.descriptors[0];
+        assert_eq!((d.width, d.height, d.dxgi_format, d.mode, d.page), (64, 32, 28, 2, 13));
+        assert_eq!((d.packed_mips, d.non_tail_mips, d.depth_or_slices), (1, 0, 1));
+        assert_eq!(d.name_hash, 0x0074_FB2A_5C06_4239);
+    }
 }

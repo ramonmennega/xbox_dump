@@ -68,80 +68,56 @@ pub fn decode_chunk_bytes(
     }
 }
 
-/// Series BCPack decoder entry point (modes `1..=7`).
-/// Wire in verified mode decoders here and validate them with fixed test vectors.
-
+/// BCPack decoder entry point (RDS5 codecs `1..=7`; the codec number is the BCn number).
+///
+/// Decoded with bcpack-rs: codecs 1, 3, 4, 5 and 7, the same set that
+/// `tools/ttpf.py` sends to the `bcpack` CLI. Codecs 2 and 6 have no decoder.
 pub fn decode_bcpack_mode(
     mode: u8,
     packed_bytes: &[u8],
     expected_bcn_len: usize,
 ) -> Result<Vec<u8>, String> {
+    use bcpack_decoder::format::Mode;
+    use std::sync::OnceLock;
+
     if !(1..=7).contains(&mode) {
         return Err(format!("BCPack mode out of range: {mode}"));
     }
-
     if packed_bytes.is_empty() {
         return Err(format!("BCPack mode {mode} received empty input"));
     }
+    if expected_bcn_len == 0 || expected_bcn_len > MAX_CHUNK_DECOMPRESSED_BYTES {
+        return Err(format!("BCPack mode {mode} invalid output size: {expected_bcn_len}"));
+    }
 
-    if expected_bcn_len == 0
-        || expected_bcn_len > MAX_CHUNK_DECOMPRESSED_BYTES
-    {
+    let (format, block_bytes) = match mode {
+        1 => (Mode::Bc1, 8),
+        3 => (Mode::Bc3, 16),
+        4 => (Mode::Bc4, 8),
+        5 => (Mode::Bc5, 16),
+        7 => (Mode::Bc7, 16),
+        _ => return Err(format!("BCPack mode {mode} decoder not yet implemented")),
+    };
+    if expected_bcn_len % block_bytes != 0 {
         return Err(format!(
-            "BCPack mode {mode} invalid output size: {expected_bcn_len}"
+            "BCPack mode {mode}: output size {expected_bcn_len} is not a whole number of {block_bytes}-byte blocks"
         ));
     }
 
-    match mode {
-        1 => {
-            // BCPack mode 1 = BC1.
-            // BC1 uses 8 bytes per 4x4 texture block.
-            if expected_bcn_len % 8 != 0 {
-                return Err(format!(
-                    "BC1 output size {} is not divisible by 8",
-                    expected_bcn_len
-                ));
-            }
+    // The embedded BC1 window and quad tables are parsed from JSON; do that once.
+    static TABLES: OnceLock<(bcpack_decoder::bc1::Window, bcpack_decoder::bc1::QuadTable)> = OnceLock::new();
+    let (window, quads) = TABLES.get_or_init(|| {
+        (bcpack_decoder::bc1::Window::default_table(), bcpack_decoder::bc1::QuadTable::default_table())
+    });
 
-            let block_count = expected_bcn_len / 8;
+    let decoded = bcpack_decoder::decode_chunk(format, packed_bytes, expected_bcn_len / block_bytes, window, quads)
+        .map_err(|error| format!("BCPack mode {mode} decoding failed: {error}"))?;
 
-            let window =
-                bcpack_decoder::bc1::Window::default_table();
-
-            let quads =
-                bcpack_decoder::bc1::QuadTable::default_table();
-
-            let decoded = bcpack_decoder::decode_chunk(
-                bcpack_decoder::format::Mode::Bc1,
-                packed_bytes,
-                block_count,
-                &window,
-                &quads,
-            )
-            .map_err(|error| {
-                format!("BCPack BC1 decoding failed: {error}")
-            })?;
-
-            if decoded.blocks.len() != expected_bcn_len {
-                return Err(format!(
-                    "BC1 output mismatch: got {}, expected {}",
-                    decoded.blocks.len(),
-                    expected_bcn_len
-                ));
-            }
-
-            println!(
-                "BC1 decoded: {} blocks, {} bytes, {} unfitted references",
-                block_count,
-                decoded.blocks.len(),
-                decoded.unfitted_blocks
-            );
-
-            Ok(decoded.blocks)
-        }
-
-        _ => Err(format!(
-            "BCPack mode {mode} decoder not yet implemented"
-        )),
+    if decoded.blocks.len() != expected_bcn_len {
+        return Err(format!(
+            "BCPack mode {mode} output mismatch: got {}, expected {expected_bcn_len}",
+            decoded.blocks.len()
+        ));
     }
+    Ok(decoded.blocks)
 }
