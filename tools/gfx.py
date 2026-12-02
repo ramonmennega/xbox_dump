@@ -11,7 +11,11 @@ uncompressed SWF container with extra Scaleform tags).
     layout: s16 ascent, s16 descent, s16 leading, s16 advance per glyph.
     Glyph coordinates are in 1/20 units on a 1024-unit em square.
 
+    A glyph is a SWF SHAPE: 4+4 bits of style-bit counts, then bit-packed
+    move / straight edge / quadratic curve records (read_glyph).
+
   python tools/gfx.py <file.gfx> [...]     lists the tags and the fonts
+  python tools/font_sheet.py               draws a sample line in every font
 """
 import struct
 import sys
@@ -77,7 +81,7 @@ def read_fonts(data, tags):
         code_off = struct.unpack_from("<I" if wide else "<H", data, table + count * (4 if wide else 2))[0]
         codes_at = table + code_off
         codes = struct.unpack_from(f"<{count}H", data, codes_at) if flags & 0x04 else data[codes_at:codes_at + count]
-        font = {"id": font_id, "name": name, "flags": flags, "glyphs": count, "bytes": size}
+        font = {"id": font_id, "name": name, "flags": flags, "glyphs": count, "bytes": size, "pos": p}
         if flags & 0x80:
             m = codes_at + count * (2 if flags & 0x04 else 1)
             font["ascent"], font["descent"], font["leading"] = struct.unpack_from("<hhh", data, m)
@@ -86,6 +90,111 @@ def read_fonts(data, tags):
         font["codes"] = list(codes)
         fonts.append(font)
     return fonts
+
+
+class Bits:
+    """MSB-first bit reader, as SWF uses."""
+
+    def __init__(self, data, pos):
+        self.d, self.pos, self.bit = data, pos, 0
+
+    def u(self, n):
+        v = 0
+        for _ in range(n):
+            v = (v << 1) | ((self.d[self.pos] >> (7 - self.bit)) & 1)
+            self.bit += 1
+            if self.bit == 8:
+                self.bit, self.pos = 0, self.pos + 1
+        return v
+
+    def s(self, n):
+        v = self.u(n)
+        return v - (1 << n) if n and v >> (n - 1) else v
+
+    def align(self):
+        if self.bit:
+            self.bit, self.pos = 0, self.pos + 1
+
+
+def read_glyph(data, pos):
+    """One glyph SHAPE. Returns a list of contours; a contour is a list of
+    ("M", x, y), ("L", x, y) or ("Q", cx, cy, x, y) in font units."""
+    b = Bits(data, pos)
+    fill_bits, line_bits = b.u(4), b.u(4)
+    x = y = 0
+    contours, cur = [], None
+    while True:
+        if b.u(1) == 0:
+            flags = b.u(5)
+            if flags == 0:
+                break
+            if flags & 1:
+                n = b.u(5)
+                x, y = b.s(n), b.s(n)
+                cur = [("M", x, y)]
+                contours.append(cur)
+            if flags & 2:
+                b.u(fill_bits)
+            if flags & 4:
+                b.u(fill_bits)
+            if flags & 8:
+                b.u(line_bits)
+            if flags & 16:
+                raise ValueError("new styles inside a glyph")
+        elif b.u(1):
+            n = b.u(4) + 2
+            if b.u(1):
+                dx, dy = b.s(n), b.s(n)
+            elif b.u(1):
+                dx, dy = 0, b.s(n)
+            else:
+                dx, dy = b.s(n), 0
+            x, y = x + dx, y + dy
+            cur.append(("L", x, y))
+        else:
+            n = b.u(4) + 2
+            cx, cy = x + b.s(n), y + b.s(n)
+            x, y = cx + b.s(n), cy + b.s(n)
+            cur.append(("Q", cx, cy, x, y))
+    return contours
+
+
+def font_glyphs(data, tag_pos):
+    """{char code: contours} for the DefineFont3 tag whose body starts at tag_pos."""
+    flags, name_len = data[tag_pos + 2], data[tag_pos + 4]
+    q = tag_pos + 5 + name_len
+    count = struct.unpack_from("<H", data, q)[0]
+    table = q + 2
+    fmt, width = ("<I", 4) if flags & 0x08 else ("<H", 2)
+    offsets = [struct.unpack_from(fmt, data, table + k * width)[0] for k in range(count + 1)]
+    codes_at = table + offsets[count]
+    codes = struct.unpack_from(f"<{count}H", data, codes_at) if flags & 0x04 else data[codes_at:codes_at + count]
+    return {codes[k]: read_glyph(data, table + offsets[k]) for k in range(count)}
+
+
+def svg_path(contours, dx=0.0, scale=1.0):
+    out = []
+    for contour in contours:
+        for seg in contour:
+            nums = [f"{(v * scale + (dx if i % 2 == 0 else 0)):.2f}" for i, v in enumerate(seg[1:])]
+            out.append(seg[0] + " ".join(nums))
+        out.append("Z")
+    return "".join(out)
+
+
+def text_svg(font, glyphs, text, size=64):
+    """SVG of one line of text set with the font's own outlines and advance widths."""
+    scale = size / 20480
+    x, parts = 0.0, []
+    for ch in text:
+        code = ord(ch)
+        if code in glyphs:
+            parts.append(svg_path(glyphs[code], x, scale))
+        x += font["advance"].get(code, 0) * scale
+    height = (font["ascent"] + font["descent"]) * scale
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="{x:.0f}" height="{height:.0f}" '
+            f'viewBox="0 {-font["ascent"] * scale:.1f} {x:.1f} {height:.1f}">'
+            f'<path fill-rule="evenodd" d="{"".join(parts)}"/></svg>'), x, height
 
 
 def exporter_name(data, tags):

@@ -783,6 +783,29 @@ So this file gives no RGBA values. **The colour values are still not found.**
 
 Next options: draw glyphs from `DefineFont3` so text can be rendered in the game's fonts; open `input_icons` (button icons); look for the alias table and colour table in the parts of `data.rpf` the carver cannot see (raw blocks), or via the table of contents.
 
+### Glyphs and button icons drawn from the files (2 December, 20:30)
+
+**Fonts render.** `tools/gfx.py` now reads the glyph outlines of a `DefineFont3` tag (SWF shape records: move, straight edge, quadratic curve) and `tools/font_sheet.py` sets a line of text with the file's own outlines and advance widths. Output: `rpf_out/data_gfx/font_sheet_efigs.svg` (exact outlines) and `.png`, one sample line in each of the 17 fonts of `gfxfontlib_efigs`. All 17 draw correctly. The two monospaced fonts (ids 10 and 15) contain digits but no letters.
+
+**The controller button icons are found and drawn.** The movie `input_icons` (archive offset `0x117D7000`, 28,148 bytes, class path `platform_xbsx.input_icons`) holds 38 sprites named `Button_4` ... `Button_39`, `Button_58`, `Button_59`. `tools/gfx_shapes.py` reads the shapes, their fill colours and their placement inside each sprite and writes `rpf_out/data_gfx/00117D7000_input_icons_sheet.svg` and `.png`.
+
+Read from the file:
+
+| Sprite | Picture |
+| --- | --- |
+| `Button_4` - `Button_11` | D-pad, with one or more arms highlighted |
+| `Button_12` - `Button_20`, `Button_58` | left stick: directions, click, plain, rotate |
+| `Button_21` - `Button_29`, `Button_59` | right stick, same set |
+| `Button_30`, `31`, `32`, `33` | **A, B, X, Y** |
+| `Button_34`, `35`, `36`, `37` | LB, LT, RB, RT |
+| `Button_38`, `Button_39` | Menu, View |
+
+- Every icon is 64 x 64 px in the movie's own units.
+- Only three fill colours occur in the whole file: white `255,255,255`, black `0,0,0` and grey `103,103,103` (the unlit D-pad arms), all fully opaque. So the face buttons are a **white disc with a black letter**, which matches the reference screenshot. These are the first colour values for the menu that come from a file.
+- Some shapes also carry line styles; those are not drawn yet (`gfx_shapes.py` reports it).
+
+**Still unknown:** which button number each prompt asks for (the link from `INPUT_FRONTEND_Y` etc. to `Button_33` is by picture only, no table found), the icon's drawn size on screen, and everything listed as "no" in the table above.
+
 ### Failed experiments
 
 - Linear (row-major) decoding of any resource: wrong, all data is swizzled.
