@@ -557,7 +557,7 @@ That matches video, not textures, and the videos are readable:
 - The archive has no readable file names, so which video is which is unknown.
 - Owner's check (2 December): the 14 videos at 2560x1440 were watched with the Bink player and **none of them is the menu**. The 2560x1440 hypothesis is rejected.
 - Next batches copied out: all 130 videos at 1920x1080 (`movies_out/1920x1080/`, 6.9 GiB) and the 58 videos of unusual sizes (`movies_out/other_sizes/`, 263 MiB), which include the only 3840x2160 video (index 177, 15 s). Still in the archive only: 246 at 1280x720 and 67 at 720x1280.
-- Suggested viewing order (**hypothesis**, from clip lengths only): index 177 first; then the runs of short 1920x1080 clips that sit together in the archive and have identical frame counts, which is what a series of short animations would look like: 7 to 10 (four clips of 85 frames), 15 and 16, and 43 to 49 (1 s, five clips of 70 frames, 1 s).
+- Suggested viewing order (**hypothesis**, from clip lengths only): index 177 first; then the runs of short 1920x1080 clips that sit together in the archive and have identical frame counts, which is what a series of short animations would look like: 7 to 10 (four clips of 85 frames), 15 and 16, and 42 to 48 (1 s, five clips of 70 frames, 1 s).
 - Playback check (2 December): stock FFmpeg and VLC do not decode Bink 2 video (FFmpeg reports "Bink 2 video is not implemented"); only unmerged patches for older revisions exist, and these files are revision `n`. So the videos have to be watched with the official Bink player on Windows, installed by the owner. Until that is done, identifying the intro clips is blocked.
 
 Also checked:
