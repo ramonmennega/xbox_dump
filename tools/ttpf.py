@@ -2,7 +2,11 @@
 
 Layouts mirror src/rds5.rs and src/etpf.rs. Nothing here writes to the dump.
 """
+import os
+import shutil
 import struct
+import subprocess
+import tempfile
 import zlib
 from collections import namedtuple
 
@@ -11,7 +15,7 @@ Chunk = namedtuple("Chunk", "index physical stored virtual size codec")
 Record = namedtuple(
     "Record",
     "index a b c d width height packed_mips non_tail_mips mip_count fmt depth "
-    "dimension mode page virtual_base stream_meta unmapped",
+    "dimension mode page virtual_base stream_meta unmapped name_hash",
 )
 
 # dxgi code -> (name, block size in pixels, bytes per block/pixel)
@@ -35,6 +39,36 @@ FORMATS = {
     98: ("BC7", 4, 16),
     99: ("BC7_SRGB", 4, 16),
 }
+
+
+# RDS5 codec number -> (bcpack sub-command, bytes per block). The codec number
+# is the BCn format number. Decoding is done by the `bcpack` CLI from
+# https://github.com/Ahmet-Dedeler/bcpack-rs (set BCPACK_BIN or put it on PATH).
+BCPACK_CODECS = {1: ("decode-bc1", 8), 3: ("decode-bc3", 16), 4: ("decode-bc4", 8),
+                 5: ("decode-bc5", 16), 7: ("decode-bc7", 16)}
+
+
+def bcpack_binary():
+    return os.environ.get("BCPACK_BIN") or shutil.which("bcpack")
+
+
+def decode_bcpack(codec, stored, size):
+    """Returns `size` bytes of BC blocks in tiled order, or None on failure."""
+    binary = bcpack_binary()
+    if binary is None or codec not in BCPACK_CODECS or size % BCPACK_CODECS[codec][1]:
+        return None
+    command, block_bytes = BCPACK_CODECS[codec]
+    with tempfile.TemporaryDirectory() as tmp:
+        src, dst = os.path.join(tmp, "chunk.bin"), os.path.join(tmp, "out.blocks")
+        with open(src, "wb") as f:
+            f.write(stored)
+        run = subprocess.run([binary, command, src, str(size // block_bytes), dst],
+                             capture_output=True)
+        if run.returncode != 0 or not os.path.exists(dst):
+            return None
+        with open(dst, "rb") as f:
+            out = f.read()
+    return out if len(out) == size else None
 
 
 def decode_boundary(raw):
@@ -82,7 +116,7 @@ class Rds5:
             if len(out) != chunk.size:
                 raise ValueError(f"chunk {chunk.index}: zlib size mismatch")
             return out
-        return None  # BCPack modes 1..7 are only decodable from Rust (mode 1)
+        return decode_bcpack(chunk.codec, data, chunk.size)
 
 
 def parse_etpf(meta):
@@ -90,6 +124,7 @@ def parse_etpf(meta):
         raise ValueError("first chunk is not ETPF")
     version, count, area = struct.unpack_from("<III", meta, 4)
     records = []
+    hashes = 16 + count * 16  # one u64 per record follows the descriptor table
     for i in range(count):
         a, b, c, d = struct.unpack_from("<IIII", meta, 16 + i * 16)
         page = c & 0x1F_FFFF
@@ -107,6 +142,7 @@ def parse_etpf(meta):
             page=page, virtual_base=page * 4096,
             stream_meta=c >> 21,
             unmapped=page == 0 or page == 0x1F_FFFF,
+            name_hash=struct.unpack_from("<Q", meta, hashes + i * 8)[0],
         ))
     return version, area, records
 

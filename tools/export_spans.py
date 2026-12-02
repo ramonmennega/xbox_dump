@@ -3,9 +3,11 @@
 A record's span runs from its virtual_base to the next greater virtual_base
 (or the end of the virtual stream). All chunks in that span are decoded and
 concatenated. Chunks whose codec has no decoder here (BCPack, codecs 1..7)
-are zero-filled and the record is flagged incomplete.
+are decoded through the `bcpack` CLI when it is available (see ttpf.py);
+otherwise, or when it fails, they are zero-filled and the record is flagged.
 
-Usage: python tools/export_spans.py <file.ttpf> [out_dir]
+Usage: python tools/export_spans.py <file.ttpf> [out_dir] [seconds]
+With a time budget, BCPack re-decoding stops early and resumes on the next run.
 The .ttpf is opened read-only.
 """
 import csv
@@ -13,7 +15,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from ttpf import FORMATS, Rds5, mip_bytes, parse_etpf
+from ttpf import FORMATS, Rds5, bcpack_binary, mip_bytes, parse_etpf
 
 
 def main():
@@ -28,6 +30,15 @@ def main():
               for i, b in enumerate(bases)}
     by_virtual = {c.virtual: c for c in rds.chunks}
 
+    # A previous index tells which existing files still hold zero-filled chunks.
+    previous = {}
+    if (out / "span_index.csv").exists():
+        with open(out / "span_index.csv", newline="") as f:
+            previous = {row["file"]: int(row["undecoded_bytes"]) for row in csv.DictReader(f)}
+    can_bcpack = bcpack_binary() is not None
+
+    import time
+    deadline = time.time() + float(sys.argv[3]) if len(sys.argv) > 3 else None
     rows, complete, short, written = [], 0, 0, 0
     for r in records:
         if r.unmapped:
@@ -37,17 +48,24 @@ def main():
             chunks.append(by_virtual[pos])
             pos += chunks[-1].size
         codecs = [c.codec for c in chunks]
-        missing = sum(c.size for c in chunks if c.codec not in (0, 8))
         name = FORMATS.get(r.fmt, (f"DXGI{r.fmt}", 0, 0))[0]
         fname = f"record_{r.index:05d}_{name}_{r.width}x{r.height}.bin"
         target = out / fname
         span = end - r.virtual_base
-        # Resumable: an existing file of the right size is kept as it is.
-        if not (target.exists() and target.stat().st_size == span):
-            data = bytearray()
+        # Resumable: an existing file of the right size is kept, unless it still
+        # has zero-filled BCPack chunks and a decoder is available now.
+        has_bcpack = any(c.codec not in (0, 8) for c in chunks)
+        missing = previous.get(fname, sum(c.size for c in chunks if c.codec not in (0, 8)))
+        keep = target.exists() and target.stat().st_size == span
+        if keep and has_bcpack and can_bcpack and missing > 0:
+            keep = deadline is not None and time.time() > deadline  # out of time: next run
+        if not keep:
+            data, missing = bytearray(), 0
             for chunk in chunks:
                 decoded = rds.decode(chunk)
-                data += bytes(chunk.size) if decoded is None else decoded
+                if decoded is None:
+                    decoded, missing = bytes(chunk.size), missing + chunk.size
+                data += decoded
             tmp = target.with_suffix(".part")
             tmp.write_bytes(data)
             tmp.replace(target)
@@ -65,7 +83,7 @@ def main():
             r.packed_mips, r.non_tail_mips, r.page, r.stream_meta,
             span, chain, len(codecs),
             "+".join(str(c) for c in sorted(set(codecs))),
-            missing, "yes" if missing == 0 else "no", fname,
+            missing, "yes" if missing == 0 else "no", fname, f"{r.name_hash:016X}",
         ])
 
     with open(out / "span_index.csv", "w", newline="") as f:
@@ -73,12 +91,13 @@ def main():
         w.writerow("record,descriptor_a,descriptor_b,id,tail,format,dxgi,width,height,"
                    "depth_or_slices,dimension,mode,packed_mips,non_tail_mips,page,"
                    "stream_meta,span_bytes,linear_chain_bytes,chunks,codecs,"
-                   "undecoded_bytes,complete,file".split(","))
+                   "undecoded_bytes,complete,file,name_hash".split(","))
         w.writerows(rows)
 
     print(f"ETPF version {version}, {len(records)} records")
     print(f"exported {len(rows)} spans to {out} ({written} written this run)")
-    print(f"complete: {complete}, with undecoded BCPack chunks: {len(rows) - complete}")
+    print(f"complete: {complete}, with undecoded BCPack chunks: {len(rows) - complete}"
+          f" (bcpack decoder {'found' if can_bcpack else 'not found'})")
     print(f"spans shorter than the linear mip chain: {short}")
     print(f"total bytes: {sum(r[16] for r in rows)} of {rds.virtual_size - bases[0]} mapped")
 

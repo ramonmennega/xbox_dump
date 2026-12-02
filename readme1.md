@@ -472,6 +472,32 @@ Codec 4 on BC4 is new here, so the rule "BCPack codec number = BCn format" now h
 
 The records have no names in what has been decoded so far, so main-menu assets cannot yet be picked out except by looking.
 
+### BCPack decoding and cross-check against `bcpack-rs` (2 December, later)
+
+`tools/ttpf.py` now sends BCPack chunks (codecs 1, 3, 4, 5, 7) to the `bcpack` command-line tool from [bcpack-rs](https://github.com/Ahmet-Dedeler/bcpack-rs), the crate already listed in `Cargo.toml`. Build it once and point the tools at it:
+
+```powershell
+cargo install --git https://github.com/Ahmet-Dedeler/bcpack-rs
+$env:BCPACK_BIN = "$env:USERPROFILE\.cargo\bin\bcpack.exe"
+python tools\export_spans.py F:\xbox_dump\dump_files\data\ttdb\ui\ttdb_ui.ttpf resource_spans_ui
+python tools\preview_spans.py resource_spans_ui span_previews_ui
+```
+
+Results with BCPack enabled:
+
+| Container | Spans complete | Previews |
+| --- | ---: | ---: |
+| `ttdb_graphics.ttpf` | 912 of 912 | 137 verified, 771 unverified mode-2 uncompressed, 4 skipped |
+| `ttdb_ui.ttpf` | 10,013 of 10,013 | 10,000 verified, 9 unverified mode-2 uncompressed, 4 skipped (A8) |
+
+**Swizzle patterns — confirmed.** The four BC patterns in `tools/gfx10.py` (8- and 16-byte elements, 4 KiB and 64 KiB) are bit-for-bit the same as the ones in `bcpack-rs` (`src/ttpf.rs`), which were found independently. The 4-byte patterns have no outside reference and stay a strong candidate.
+
+**Pixel comparison with `bcpack ttpf-export`.** On a sample of about 85 textures from both containers, every mode-0 and mode-4 texture matched: identical for BC3/BC4/BC7, at most 1 level apart for BC1 (two BC1 decoders rounding differently). For mode-2 textures in `ttdb_ui` the two disagree, and by eye ours is the correct one (clean icons and photos; the reference output is shrunken with garbage below). The difference is the mip count: we use `packed_mips + non_tail_mips`, the reference uses `packed_mips + 1`.
+
+**BC1 through BCPack is a reconstruction, not a bit-exact copy.** `bcpack-rs` documents its BC1 tables as fitted (about 35 dB against the plain mips). BC3/BC4/BC5/BC7 are documented as byte-identical to a reference decoder. 35 BCPack previews (BC1, BC4, BC7) were inspected by eye and all were clean.
+
+**Name hashes — strong candidate.** Directly after the 16-byte descriptors the ETPF block holds one u64 per record. In both containers these values are unique and sorted ascending, with the top byte zero, which is what a hash lookup table looks like. They are exported as `name_hash` in `span_index.csv`. The hash function and the names are unknown.
+
 ### Failed experiments
 
 - Linear (row-major) decoding of any resource: wrong, all data is swizzled.
@@ -480,14 +506,15 @@ The records have no names in what has been decoded so far, so main-menu assets c
 
 ### Open items
 
-- [ ] BCPack modes 3, 5 and 7 (128 chunks here); mode 1 exists only in Rust.
+- [x] BCPack: handled by the `bcpack` CLI from bcpack-rs for codecs 1, 3, 4, 5 and 7.
 - [ ] What the 771 small mode-2 uncompressed records are.
 - [ ] Cube maps with a non-tail mip (records 86, 177) and the R16F array (901).
 - [ ] Meaning of `stream_meta` (its low bits equal the page count of the packed part in the cases checked), `tail`, and the data after the record table in the ETPF block.
 - [ ] Port the layout from `tools/gfx10.py` into `src/gfx10_tile.rs` (still a pass-through) and wire `etpf.rs` / `texture.rs` into the viewer.
 - [x] Run the tools on `ttdb_ui.ttpf`.
 - [ ] Run the tools on the remaining `.ttpf` files.
-- [ ] Find where resource names or hashes live, so menu assets can be found by name.
+- [x] Find where resource hashes live (u64 table after the descriptors).
+- [ ] Identify the hash function and a name list, so menu assets can be found by name.
 - [ ] 64 KiB swizzle pattern for 1-byte elements (4 A8 records in `ttdb_ui`).
 
 ---
@@ -502,14 +529,14 @@ The following points are established or still under investigation.
 | Is the first chunk ETPF metadata?                    | Confirmed                     |
 | Are there 912 ETPF records?                          | Confirmed                     |
 | Do all 912 records map to payload chunks?            | Confirmed in current tests    |
-| Can all 912 referenced resources be exported?        | Full spans: 892 complete, 20 need BCPack |
+| Can all 912 referenced resources be exported?        | Yes, all 912 full spans complete (BCPack via bcpack-rs) |
 | Are entries 81, 96 and 109 grayscale after decoding? | Confirmed                     |
 | Is BC4_UNORM the correct texture format?             | Confirmed (entries 81/96/109 are font atlases) |
 | Are all resource dimensions known?                   | Yes, from the descriptor (strong candidate) |
 | Are Descriptor A and B understood?                   | Mostly (strong candidate); `stream_meta` and `tail` open |
-| Is the complete BCPack implementation validated?     | No                            |
+| Is the complete BCPack implementation validated?     | Using bcpack-rs: BC3/4/5/7 exact per its docs, BC1 fitted |
 | Are model and material formats identified?           | No                            |
-| Are UI assets identified?                            | 6,534 of 10,013 `ttdb_ui` textures previewed; unnamed, menu assets not yet singled out |
+| Are UI assets identified?                            | 10,000 of 10,013 `ttdb_ui` textures previewed; only hashes known, menu assets not yet singled out |
 | Can the original main menu be reconstructed?         | Not yet                       |
 
 ---
@@ -751,7 +778,7 @@ Later on 2 December (see the Milestone 6 update):
 
 **Current next task:**
 
-BCPack is now the main blocker: 3,466 of the 10,013 `ttdb_ui` textures need it (mostly mode 1, which `bcpack-rs` already decodes from Rust). After that: resource names, then porting the layout into the Rust code.
+All 10,013 `ttdb_ui` textures are exported and 10,000 are previewed. Next: map the name hashes to names (or sort the previews by eye) to single out the main-menu assets, then port the layout into the Rust code.
 
 ---
 
