@@ -24,6 +24,8 @@
     COLOR_TEXT_LIGHT_EMPHASIS_MEDIUM: [255, 255, 255, 0.7],
     COLOR_TEXT_LIGHT_EMPHASIS_LOW: [255, 255, 255, 0.5],
     COLOR_BACKGROUND_LIGHT: [255, 255, 255, 1.0],
+    COLOR_THEME_ACCENT_PRIMARY: [255, 255, 255, 1.0],
+    COLOR_THEME_ACCENT_PRIMARY_DISABLED: [255, 255, 255, 0.4],
   };
   const BACKGROUND = [32, 32, 44, 1]; // measured from the owner's screenshot
   function colour(name) {
@@ -43,6 +45,7 @@
   const MESSAGE_ICONS = {
     rage__fwuiInputMessageAccept: "Main_Button_30", rage__fwuiInputMessageBack: "Main_Button_31",
     rage__fwuiInputMessageExitMenu: "Main_Button_38", rage__fwuiInputMessageResetDefaults: "Main_Button_32",
+    rage__fwuiInputMessageResetDefaultSingleOption: "Main_Button_32",
     uiInputMessageToAccountPicker: "Main_Button_33",
   };
 
@@ -58,8 +61,74 @@
     return { scale, ascent: font.ascent * scale, line: size };
   }
 
+  // ---- bindings: evaluated once per render against a data model ----
+  // The game fills these from code; the page supplies stand-in values (listed with D).
+  function lookup(model, path) {
+    let v = model;
+    for (const part of path.split(".")) { if (v == null) return undefined; v = v[part]; }
+    return v;
+  }
+  function convert(c, v) {
+    if (!c) return v;
+    const target = c.target;
+    switch (c.type) {
+      case "rage__fwuiBoolHashValueConversion":
+      case "rage__fwuiBoolConstStringConversion": {
+        const t = target !== undefined ? v === target || String(v) === String(target) : !!v;
+        return t ? c.OnTrue : c.OnFalse;
+      }
+      case "rage__fwuiBoolValueConversion": {
+        let t = target !== undefined ? (String(v) === String(target)) : !!v;
+        if (c.Operator === "NOT_EQUAL") t = !t;
+        return c.Invert === "true" || c.Invert === true ? !t : t;
+      }
+      case "rage__fwuiIntHashStringDictionaryConversion":
+      case "rage__fwuiIntIntDictionaryConversion":
+      case "SettingsCategoryStyleConversion":
+        return (c.dict && c.dict[String(v)] !== undefined) ? c.dict[String(v)] : c.Default;
+      default:
+        standIn(`converter ${c.type}`, "not implemented; binding skipped");
+        return undefined;
+    }
+  }
+  function applyBindings(el, ctx) {
+    for (const b of el.bindings || []) {
+      let v;
+      if (b.absolute) {
+        v = lookup(ctx.model, b.path);
+        if (v === undefined) { standIn(`data ${b.path}`, "filled by the game's code; no stand-in value, element keeps its default"); continue; }
+      } else if (/focusable\.Focused$/.test(b.path)) {
+        v = ctx.focused;
+        standIn("focus", "the screen's only list item is drawn focused");
+      } else continue;                      // other local paths: prefab parameters, not evaluated
+      v = convert(b.converter, v);
+      if (v === undefined) continue;
+      const m = b.member;
+      if (m === "Visible") el._visible = !!v;
+      else if (m === "Text") { el.text = v; el.rawText = undefined; }
+      else if (m === "RawText") el.rawText = typeof v === "number" ? String(Math.round(v)) : String(v);
+      else if (m === "Style") { el.style = v; el._lp = undefined; }
+      else if (m === "Alpha") (el.attrs = el.attrs || {}).Alpha = v;
+      else if (["Value", "Minimum", "Maximum", "FillColor", "NubColor"].includes(m)) (el.meter = el.meter || {})[m] = v;
+      else if (m.startsWith("BehaviorSet.Behaviors.") && ctx.hotkeys) {
+        const [, , name, prop] = m.split(".");
+        const hk = ctx.hotkeys.find(h => h.name === name);
+        if (hk && (prop === "Enabled" || prop === "HintVisible")) hk[prop === "Enabled" ? "enabled" : "hintVisible"] = !!v;
+      }
+    }
+    for (const k of el.children || []) applyBindings(k, ctx);
+  }
+
   // ---- layout parameters ----
-  const lp = el => el.layout || {};
+  // Effective layout: the style's layout block under the element's own LayoutParams
+  // (precedence ASSUMED: values written on the element win).
+  let STYLES = {};
+  const lp = el => el._lp || (el._lp = { ...((STYLES[el.style] || {}).layout || {}), ...(el.layout || {}) });
+  function gridDefs(el) {
+    const sp = el.specialized || {}, st = (STYLES[el.style] || {}).grid || {};
+    return { columns: (sp.columns && sp.columns.length) ? sp.columns : st.columns, rows: (sp.rows && sp.rows.length) ? sp.rows : st.rows };
+  }
+  const visible = el => el._visible !== false;
   const margins = el => { const l = lp(el); return [l.leftMargin || 0, l.topMargin || 0, l.rightMargin || 0, l.bottomMargin || 0]; };
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   function explicitSize(el) {
@@ -67,7 +136,7 @@
     return [l.widthContentMode === "CONTENT_MODE_RAW" && l.width !== undefined ? l.width : null,
             l.heightContentMode === "CONTENT_MODE_RAW" && l.height !== undefined ? l.height : null];
   }
-  const kids = el => el.children || [];
+  const kids = el => (el.children || []).filter(visible);
   const isHorizontalStack = el => (el.specialized || {}).orientation === "PANEL_ORIENT_HORIZONTAL";
 
   // ---- text ----
@@ -168,14 +237,14 @@
       const span = g[axis === "row" ? "rowSpan" : "columnSpan"] || 1;
       if (span === 1 && kind(defs[i]) === "auto") sizes[i] = Math.max(sizes[i], c._desired[axis === "row" ? 1 : 0]);
     }
-    defs.forEach((d, i) => { if (d.minSize) sizes[i] = Math.max(sizes[i], d.minSize); });
+    defs.forEach((d, i) => { if (d.minSize) sizes[i] = Math.max(sizes[i], d.minSize); if (d.maxSize) sizes[i] = Math.min(sizes[i], d.maxSize); });
     const fixed = sizes.reduce((s, v, i) => s + (kind(defs[i]) === "star" ? 0 : v), 0);
     const stars = defs.map(d => kind(d) === "star" ? (d.size || 1) : 0), total = stars.reduce((a, b) => a + b, 0);
     const left = Math.max(0, (isFinite(avail) && avail < INF / 2 ? avail : fixed) - fixed);
     return defs.map((d, i) => kind(d) === "star" ? left * stars[i] / (total || 1) : sizes[i]);
   }
   function gridMeasure(el, w, h, data) {
-    const sp = el.specialized || {};
+    const sp = gridDefs(el);
     for (const k of kids(el)) measure(k, w, h, data);
     const cols = tracks(sp.columns, w, kids(el), "column"), rows = tracks(sp.rows, h, kids(el), "row");
     el._cols = cols; el._rows = rows;
@@ -214,7 +283,7 @@
         return;
       }
       case "rage__fwuiGrid": {
-        const sp = el.specialized || {};
+        const sp = gridDefs(el);
         const cols = tracks(sp.columns, w, kids(el), "column"), rows = tracks(sp.rows, h, kids(el), "row");
         const off = t => t.reduce((acc, v) => (acc.push(acc[acc.length - 1] + v), acc), [0]);
         const cx = off(cols), cy = off(rows);
@@ -287,6 +356,15 @@
       if (el.type === "UIImage") standIn(`image ${el.style || el.texture || el.tiledTextureId}`, "picture not resolved to a texture yet; not drawn");
       const f = el.type === "UIRectangle" ? (el.color ? css(colour(el.color)) : fillFor(style, defs)) : null;
       if (f) svg("rect", { x, y, width: w, height: h, fill: f }, g);
+    } else if (el.type === "UIMeter") {
+      const m = el.meter || {}, a = el.attrs || {};
+      const lo = Number(m.Minimum ?? 0), hi = Number(m.Maximum ?? 1), val = Number(m.Value ?? lo);
+      const f = hi > lo ? clamp((val - lo) / (hi - lo), 0, 1) : 0;
+      const fillName = m.FillColor || "COLOR_THEME_ACCENT_PRIMARY";
+      const fc = css(colour(fillName)), nc = css(colour(m.NubColor || fillName));
+      svg("rect", { x, y, width: w * f, height: h, fill: fc }, g);
+      const nx = Number(a.NubSizeX || 0), ny = Number(a.NubSizeY || 0);
+      if (nx && ny) svg("rect", { x: x + w * f - nx / 2, y: y + h / 2 - ny / 2, width: nx, height: ny, fill: nc }, g);
     } else if (el.type === "UIText" && el._text) {
       const t = el._text, c = t.color ? colour(t.color.name) : [255, 255, 255, 1];
       const fill = css(c, (t.color ? (t.color.opacity ?? 100) / 100 : 1));
@@ -335,10 +413,14 @@
 
   window.UILayout = {
     standIns: STAND_INS,
-    render(svgRoot, name, data, debug) {
+    render(svgRoot, name, data, debug, opts) {
       const screen = data.screens[name];
       if (!screen) throw new Error(`screen ${name} not in ui_screens.js`);
-      const ctx = { styles: data.styles, texts: screen.texts || {} };
+      STYLES = data.styles;
+      const hotkeys = (screen.hotkeys || []).map(h => ({ ...h }));
+      const ctx = { styles: data.styles, texts: screen.texts || {}, model: (opts && opts.model) || {}, focused: true, hotkeys };
+      (function reset(el) { el._lp = undefined; for (const k of el.children || []) reset(k); })(screen);
+      applyBindings(screen, ctx);
       svgRoot.replaceChildren();
       svgRoot.setAttribute("viewBox", `0 0 ${W} ${H}`);
       const defs = svg("defs", {}, svgRoot);
@@ -346,7 +428,7 @@
       measure(screen, W, H, ctx);
       arrange(screen, 0, 0, W, H, ctx);
       draw(screen, svgRoot, defs, ctx, debug);
-      return { hotkeys: hotkeyRow(screen, ctx), source: screen.source };
+      return { hotkeys: hotkeyRow({ hotkeys }, ctx), source: screen.source };
     },
   };
 })();

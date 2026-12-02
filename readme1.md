@@ -904,6 +904,45 @@ The menus are not measured from screenshots any more: the page lays screens out 
 
 **Next:** `SCRN_SettingsMenu` needs prefab instances (list items, tab shards) and its list contents, which the game fills at runtime from data.
 
+### Style layout blocks decoded; Brightness screen from the files (2 December, night)
+
+**Layout fields in the style sheet — strong candidate.** Styles can carry layout (`params: #6FEC1103`) and grid tracks, but their field names are stored as unnamed hashes (joaat of the obvious names gives no match, and the enum value names differ from the screen files: `SIZING_TYPE_PIXEL` = `#26087D8B` there, `#84D7A473` here). Mapped from values across 602 layout blocks:
+
+| Hash | Field | Evidence |
+| --- | --- | --- |
+| `#5137B1BD`, `#21BB0C13`, `#1B59899C`, `#D3BCA472` | left, top, right, bottom margin | `SETTINGS_LAYOUT_DEFAULT_INFO` top 56 / right 64 with right alignment, mirroring the settings list's left 64 / top 56; `PROMPT_PICKER_VERT_LINE_TOP` top 4 with top alignment, `_BOTTOM` bottom 4 with bottom alignment |
+| `#DACCF529` | maxWidth | `MENU_LISTITEM_LAYOUT_PARAMS` 1920; the Brightness item in `SCRN_SDR` repeats it inline as `maxWidth="1920.0"` |
+| `#7C4AC5F2` | minHeight | same style 128; inline `minHeight="128.0"` |
+| `#11510DCB` | maxHeight | `INFO_PANEL_IMAGE_DEFAULT` 797 (a 16:9 image 1416 wide) |
+| `#756E09E3` | minWidth | the remaining field; only 3 uses |
+| `#9B74E628`, `#001098C1` | width / height content mode: 0 RAW, 1 AUTO, 2 not set | 0 exactly where width/height are given |
+| `#C59856D1`, `#F9B3E658` | horizontal / vertical alignment: 0 left/top, 1 center, 2 right/bottom, 3 stretch, 4 not set | as above |
+| track `type` | 0 AUTO, 1 PIXEL, 2 proportional | `shops/controls/list_item_store` spells out the same tracks: `size="1286.0"` without type (proportional), row `minSize="128.0"` AUTO |
+| track `#EBB52731`, `#DF03D633` | minSize, maxSize (32678 = none) | row min 128 above |
+
+Field order equals the screen files' LayoutParams: margins, maxWidth, maxHeight, width, height, minWidth, minHeight. 3.40282e+38 means "not set". `tools/ui_export.py` applies this; the layout engine puts the style's layout under the element's own values (precedence: **assumption**).
+
+**Bindings.** `ui_export.py` now exports every binding (target member, data path, converter). `ui_layout.js` evaluates them against a data model: `Visible`, `Text`, `RawText`, `Style`, `Alpha`, meter values and colours, and hotkey `Enabled`/`HintVisible`; converters `BoolHashValue`, `BoolConstString`, `BoolValue` (with target, `NOT_EQUAL`, `Invert`), `IntHashStringDictionary`, `IntIntDictionary`, `SettingsCategoryStyle`. Values the game's code supplies get page stand-ins, listed with D.
+
+**Start-up screens in the files.** Labels `BOOTFLOW_*` (12) name them: Brightness (`SCRN_SDR`, boot copy at `0x11D5E000`, id `screen_boot_flow_sdr`), Safe Zone (`SCRN_Safezone_Calibration`), Finish setup (`SCRN_FinalizeOptions`), and a sign-in confirmation ("Welcome ~1~"). **Owner (2 December):** after the intro the game shows **Brightness**; Safe Zone and the sign-in screen were not seen (Safe Zone is probably skipped on console).
+
+**`menu_rebuild/index.html` draft 6:** intro -> Brightness (`SCRN_SDR`, Left/Right change the value, A continues, B goes back) -> Finish setup? -> placeholders. That Finish setup follows Brightness is **not confirmed**.
+
+- The Brightness value, range and step come from `sdr_calibration.brightnessSetting` in code; the page uses 50, 0-100, step 1 (stand-ins).
+- The calibration symbol is drawn by a code behaviour (`uiSdrCalibrationTextureRenderBehavior`) from texture dictionary `hdr_sdr_calibration`, textures `foreground_hdr` and `background_hdr`. Their name hashes (`40281F6EC2248455`, `B6B3CB5FB15D35F6`) are in none of the three exported stores (`ttdb_graphics`, `ttdb_ui`, `platform`); lead: the other `.ttpf` stores in the dump.
+
+**Settings menu (`SCRN_SettingsMenu`).** Its tab row binds to `settings_menu.DataProvider.Categories` and its list to `DataProvider.ItemSource`; each entry picks one of 14 list-item prefabs by type (Stepper, Slider, Toggle, LanguageSelect, ...). The contents are not in the screen files, but they are in the game files (owner's point, confirmed):
+
+- **The `SETTINGS` text table — confirmed.** The settings flow loads a text resource `SETTINGS`. It is the `0DRP` text table at `data.rpf` offset `0x1B83010` (English, 823 strings; the other 12 languages follow at `0x2631010`, `0x3106010`, ... and `0x5BFA010` ... `0x9D60010`). It is the only file besides its translations whose keys include `MO_RDF` and `MO_PREVIEW_PAUSE`. It holds every setting name, description and value name ("Vibration & Haptics Strength", "Minimap Blip Size", "Fast Walk", ...). A copy of the English file is kept as `rpf_out/data_text/settings_text_table_english_001B83010.bin` (not in git). The main English table decoded earlier has none of "Controls", "Gameplay", "Graphics", "Vibration".
+- **The menu definition is compiled into the executable — confirmed.** Searching every carved `data.rpf` file for the 823 label hashes finds only the text tables and the converter store (`PSIN` at `0x1C330000`, 153 hashes: value lists per setting, e.g. movement speed 0-3 -> Walk, Fast Walk, ...). `game_scarlett_master.exe` contains 494 of the 823 hashes:
+  - **Tab order** at file offset `0x023A4A11`: six consecutive `mov r9d, imm32` with the hashes of **Controller, Gameplay, Display, UI, Audio, Account**.
+  - **The settings table** at `0x06C56254` - `0x06C5850C`: 543 label hashes (387 distinct) in menu order, a subheader, label and description per setting, e.g. Volume: Master Volume, SFX, UI, Dialogue, Music, Media; Narration: Audio Descriptions Volume; Setup: Tinnitus Reduction, Mono Audio, Mute Licensed Music, Vehicle Radio, GPS Voice, Audio Descriptions; then camera, controls, assists, HUD, notifications, reticle and prompts, display, readability, high-contrast shaders, autosave, units, language, screen narration, HDR and brightness calibration (181 settings with a description).
+  - Other code regions: the account and legal entries (`0x0239CA67`, `0x0263BC3A`), the controller preview groups (On Foot, Aiming, Melee, Land / Water Vehicles, Aircraft, Bicycle, Swimming, Parachute), a sorted lookup of subheaders (`0x03249834`), and a table of per-choice descriptions (`0x061947AC`).
+- `tools/settings_table.py <exe> <SETTINGS table> [out.csv]` lists the settings table (located automatically as the densest run of label hashes) -> `rpf_out/settings_table.csv`.
+- **Not decoded yet:** the record layout. Records differ in length; besides the hashes they hold small integers (e.g. 10 before each volume entry, 3 or 0 after the subheader) and other 32-bit values that are not text labels (probably setting ids and value lists). Which subheader belongs to which tab, and each entry's control type, follow from that layout. A first, heuristic grouping is in `rpf_out/settings_sequence_draft.txt`; its subheaders are partly wrong.
+- To reproduce: `python tools/carve_rpf.py carve <dump>/data.rpf <dir>` (26,488 files), then the two tools above.
+
+
 ### Failed experiments
 
 - Linear (row-major) decoding of any resource: wrong, all data is swizzled.

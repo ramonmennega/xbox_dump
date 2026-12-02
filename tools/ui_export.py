@@ -1,6 +1,7 @@
 """Exports UI screens from the decoded RBF0 dumps as data for menu_rebuild/ui_layout.js.
 
   python tools/ui_export.py SCRN_FinalizeOptions [more screen names ...]
+  a name may carry the archive offset of one copy: SCRN_SDR@0011D5E000
 
 Writes menu_rebuild/ui_screens.js (extracted game data, not in git) with, per screen,
 the element tree (types, layout parameters, styles, texts) and the styles it uses.
@@ -116,12 +117,42 @@ def element(node, labels, used_styles, used_texts):
     if "text" in el:
         used_texts[el["text"]] = labels.get(el["text"])
     bindings = node.kid("BindingSet")
-    if bindings is not None:
-        el["bound"] = sorted({k.value for k in walk(bindings) if k.name == "Path" and k.value and "." in k.value})
+    if bindings is not None and bindings.kid("LinkRequests") is not None:
+        el["bindings"] = [b for b in (binding(i, labels, used_styles, used_texts) for i in bindings.kid("LinkRequests").kids) if b]
     kids = node.kid("Children")
     if kids is not None:
         el["children"] = [element(k, labels, used_styles, used_texts) for k in kids.kids if "type" in k.attrs]
     return el
+
+
+CONVERTER_VALUES = set()   # converter outputs: style names, colour names or text labels
+
+
+def binding(item, labels, used_styles, used_texts):
+    """One LinkRequest: target member, source path (absolute or local) and converter."""
+    member, setup = item.kid("MemberPath"), item.kid("BindingSetup")
+    if member is None or setup is None or member.kid("Path") is None or setup.kid("Path") is None:
+        return None
+    b = {"member": member.kid("Path").value, "path": setup.kid("Path").value,
+         "absolute": (setup.kid("PathType").value if setup.kid("PathType") else "") == "PATH_ABSOLUTE"}
+    conv = item.kid("Converter")
+    if conv is not None:
+        c = {"type": conv.attrs.get("type")}
+        c.update({k: num(v) for k, v in conv.attrs.items() if k != "type"})
+        for k in conv.kids:
+            if k.name == "Dictionary":
+                c["dict"] = {i.attrs.get("key"): i.value for i in k.kids}
+            elif k.name == "TargetValue":
+                c["target"] = num(k.attrs.get("value", k.kid("value").value if k.kid("value") else None))
+            elif k.value is not None:
+                c[k.name] = num(k.value)
+        for v in [c.get("OnTrue"), c.get("OnFalse"), c.get("Default")] + list(c.get("dict", {}).values()):
+            if isinstance(v, str):
+                CONVERTER_VALUES.add(v)
+                if v in labels:
+                    used_texts[v] = labels[v]
+        b["converter"] = c
+    return b
 
 
 def walk(node):
@@ -176,14 +207,70 @@ def read_styles(wanted):
     return styles
 
 
+# Layout block of a style ("params: #6FEC1103"): field names are stored as hashes. Mapping worked
+# out from values (readme1.md, 2 December): same fields and order as LayoutParams in the screens.
+LAYOUT_FIELDS = {"#5137B1BD": "leftMargin", "#21BB0C13": "topMargin", "#1B59899C": "rightMargin",
+                 "#D3BCA472": "bottomMargin", "#DACCF529": "maxWidth", "#11510DCB": "maxHeight",
+                 "width": "width", "height": "height", "#756E09E3": "minWidth", "#7C4AC5F2": "minHeight"}
+CONTENT_MODES = {"0": "CONTENT_MODE_RAW", "1": "CONTENT_MODE_AUTO"}            # 2 = not set
+HALIGN = {"0": "HALIGN_LEFT", "1": "HALIGN_CENTER", "2": "HALIGN_RIGHT", "3": "HALIGN_STRETCH"}  # 4 = not set
+VALIGN = {"0": "VALIGN_TOP", "1": "VALIGN_CENTER", "2": "VALIGN_BOTTOM", "3": "VALIGN_STRETCH"}
+LAYOUT_ENUMS = {"#9B74E628": ("widthContentMode", CONTENT_MODES), "#001098C1": ("heightContentMode", CONTENT_MODES),
+                "#C59856D1": ("horizontalAlignment", HALIGN), "#F9B3E658": ("verticalAlignment", VALIGN)}
+TRACK_TYPES = {"0": "SIZING_TYPE_AUTO", "1": "SIZING_TYPE_PIXEL", "2": None}   # None = proportional
+UNSET = 3.4e38
+
+
 def read_style(block):
     style = {"unknown": {}, "variants": 0}
     stops, stop, colour, angle, first_variant_done = [], None, None, None, False
+    in_layout, tracks, track = False, None, None
     for line in block:
+        stripped = line.strip()
+        if stripped == "params: #6FEC1103":
+            in_layout = True
+            continue
+        if stripped.startswith(("columns [", "rows [")) and not first_variant_done:
+            tracks = style.setdefault("grid", {}).setdefault(stripped.split()[0], [])
+            in_layout = False
+            continue
+        if tracks is not None and stripped.startswith("- #"):
+            track = {}
+            tracks.append(track)
+            continue
         m = FIELD.match(line)
         if not m:
             continue
         key, value = m.group(1), m.group(2)
+        if first_variant_done:
+            if key == "#7C3938A2":
+                style["variants"] += 1
+            continue
+        if track is not None and key in ("size", "#EBB52731", "#DF03D633", "type"):
+            v = value.split(" ")[0]
+            if key == "type":
+                track["type"] = TRACK_TYPES.get(v)
+            elif key == "size":
+                track["size"] = num(v)
+            elif key == "#EBB52731" and num(v):
+                track["minSize"] = num(v)
+            elif key == "#DF03D633" and num(v) < 32000:
+                track["maxSize"] = num(v)
+            continue
+        if tracks is not None and track is not None and key not in ("size", "#EBB52731", "#DF03D633", "type"):
+            tracks, track = None, None
+        if in_layout:
+            v = value.split(" ")[0]
+            if key in LAYOUT_FIELDS:
+                if abs(float(v)) < UNSET:
+                    style.setdefault("layout", {})[LAYOUT_FIELDS[key]] = num(v)
+                continue
+            if key in LAYOUT_ENUMS:
+                name, table = LAYOUT_ENUMS[key]
+                if v in table:
+                    style.setdefault("layout", {})[name] = table[v]
+                continue
+            in_layout = False
         if key == "#7C3938A2":          # closes one variant (state id); keep the first only
             style["variants"] += 1
             first_variant_done = True
@@ -224,7 +311,8 @@ def main():
             labels[row["label"]] = row["english"]
     screens, used_styles = {}, set()
     for name in names:
-        matches = sorted(UI.glob(f"*_UIScreen_{name}.txt"))
+        name, _, offset = name.partition("@")
+        matches = sorted(UI.glob(f"{offset or '*'}_UIScreen_{name}.txt"))
         if not matches:
             sys.exit(f"no dump for {name} in {UI}")
         if len(matches) > 1:
@@ -239,7 +327,7 @@ def main():
         missing = [k for k, v in used_texts.items() if v is None]
         print(f"{name}: {sum(1 for _ in walk(root))} nodes, {len(used_texts)} texts"
               + (f", not in the text table: {missing}" if missing else ""))
-    styles = read_styles(used_styles)
+    styles = read_styles(used_styles | CONVERTER_VALUES)
     for s in sorted(used_styles - set(styles)):
         print(f"style not found in the style sheet: {s}")
     OUT.write_text("// Written by tools/ui_export.py from the game files. Extracted data, not in git.\n"

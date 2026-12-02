@@ -2,11 +2,11 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Start-up rebuild (draft 5)</title>
+<title>Start-up rebuild (draft 6)</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  /* Draft 5. Order of the real start-up (owner, 2 December): account picker screen with the
-     prompts -> A (Player) starts intro movie 177 -> boot screens and settings menus -> game.
+  /* Draft 6. Order of the real start-up (owner, 2 December): account picker screen with the
+     prompts -> A (Player) starts intro movie 177 -> Brightness -> ... -> game.
      Boot screens are laid out from the game's own UI definitions by ui_layout.js, with the
      data that tools/ui_export.py writes to ui_screens.js. The prompt rows use
      prompt_assets.js from tools/build_prompt_row.py. Every stand-in is listed with D. */
@@ -105,7 +105,16 @@
   }
 
   // ---- screens: picker -> intro -> boot screen(s) from the game files -> placeholders ----
-  const BOOT_SCREENS = ["SCRN_FinalizeOptions"];   // which boot screens come before it is not known yet
+  // Boot screens after the intro. Brightness: seen by the owner after the intro. Finish setup?:
+  // a boot screen in the files; that it follows Brightness is not confirmed.
+  const BOOT_SCREENS = ["SCRN_SDR", "SCRN_FinalizeOptions"];
+  let bootIndex = 0;
+  // Stand-in values for data the game's code supplies (listed with D).
+  const MODEL = {
+    sdr_calibration: { brightnessSetting: { valueBinding: 50, minimumBinding: 0, maximumBinding: 100, stepBinding: 1 },
+                       restoreDefaultPromptActive: false },
+    boot_flow: { dataProvider: { settingsMenuEnabled: true } },
+  };
   let screen = "picker", debug = params.has("debug");
   function show(next) {
     screen = next;
@@ -129,7 +138,18 @@
       menu.replaceChildren();
       return;
     }
-    const out = UILayout.render(ui, BOOT_SCREENS[0], window.UI_DATA, debug);
+    const name = BOOT_SCREENS[bootIndex];
+    if (!window.UI_DATA.screens[name]) {
+      note.textContent = `${name} is not in ui_screens.js. Run: python tools/ui_export.py SCRN_SDR@0011D5E000 SCRN_FinalizeOptions`;
+      ui.replaceChildren(); menu.replaceChildren();
+      return;
+    }
+    UILayout.standIns.length = 0;
+    const out = UILayout.render(ui, name, window.UI_DATA, debug, { model: MODEL });
+    if (name === "SCRN_SDR") UILayout.standIns.push(["brightness value, range 0-100, step 1",
+      "come from the game's code (sdr_calibration.brightnessSetting); stand-ins, start at 50"],
+      ["calibration symbol", "drawn by the game's code from textures foreground_hdr / background_hdr (dictionary hdr_sdr_calibration); not in the exported texture stores"]);
+    if (name === "SCRN_FinalizeOptions") UILayout.standIns.push(["settingsMenuEnabled = true", "comes from the game's code; decides the Settings hotkey and the body text"]);
     drawRow(out.hotkeys);
   }
   function showPlaceholder(text) { placeholder.innerHTML = text; show("placeholder"); }
@@ -143,24 +163,32 @@
   const ref = $("ref");
   ref.setAttribute("href", params.get("ref") || "reference_menu_screenshot.png");
 
-  intro.addEventListener("ended", () => show("boot"));
+  function toBoot(i) { bootIndex = i; show("boot"); }
+  intro.addEventListener("ended", () => toBoot(0));
   intro.addEventListener("error", () => {
     if (screen !== "intro") return;
-    show("boot");
+    toBoot(0);
     note.textContent = "Intro video not found. Convert movie 177 with: python tools/convert_bink.py";
   });
-  addEventListener("click", () => { if (screen === "intro") intro.paused ? intro.play() : show("boot"); });
+  addEventListener("click", () => { if (screen === "intro") intro.paused ? intro.play() : toBoot(0); });
   addEventListener("keydown", e => {
     const k = e.key.toLowerCase();
     if (screen === "picker" && (k === "a" || e.key === "Enter")) show("intro");        // A = Player
-    else if (screen === "intro" && (e.key === "Enter" || e.key === " ")) show("boot");
-    else if (screen === "boot" && (k === "a" || e.key === "Enter"))                     // Continue
-      showPlaceholder("Continue: the game starts with a cutscene.<br>Not rebuilt.<br><br>Esc: back to the start.");
-    else if (screen === "boot" && (k === "m" || e.key === "Tab")) {                    // Menu button: Settings
-      e.preventDefault();
-      showPlaceholder("Settings: the settings menu is the next screen to rebuild.<br><br>Esc: back to the start.");
-    } else if (screen === "boot" && (k === "b" || e.key === "Backspace"))               // Back
-      showPlaceholder("Back: the boot screens before this one are not known yet.<br><br>Esc: back to the start.");
+    else if (screen === "intro" && (e.key === "Enter" || e.key === " ")) toBoot(0);
+    else if (screen === "boot" && (k === "a" || e.key === "Enter")) {                   // Continue
+      if (bootIndex + 1 < BOOT_SCREENS.length) toBoot(bootIndex + 1);
+      else showPlaceholder("Continue: the game starts with a cutscene.<br>Not rebuilt.<br><br>Esc: back to the start.");
+    } else if (screen === "boot" && BOOT_SCREENS[bootIndex] === "SCRN_FinalizeOptions" && (k === "m" || e.key === "Tab")) {
+      e.preventDefault();                                                                 // Menu button: Settings
+      showPlaceholder("Settings: the settings menu is not rebuilt yet.<br><br>Esc: back to the start.");
+    } else if (screen === "boot" && (k === "b" || e.key === "Backspace")) {             // Back
+      if (bootIndex > 0) toBoot(bootIndex - 1);
+      else showPlaceholder("Back: what comes before Brightness in the game is not known.<br><br>Esc: back to the start.");
+    } else if (screen === "boot" && BOOT_SCREENS[bootIndex] === "SCRN_SDR" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+      const b = MODEL.sdr_calibration.brightnessSetting;                                // adjust the brightness value
+      b.valueBinding = Math.max(b.minimumBinding, Math.min(b.maximumBinding, b.valueBinding + (e.key === "ArrowRight" ? 1 : -1) * b.stepBinding));
+      renderBoot();
+    }
     else if (e.key === "Escape") show("picker");
     if (k === "d") { debug = !debug; if (screen === "boot") renderBoot(); showStandIns(); }
     if (k === "r") ref.setAttribute("display", ref.getAttribute("display") === "none" ? "inline" : "none");
@@ -170,7 +198,9 @@
       pickerRow();
     }
   });
-  show(params.has("boot") ? "boot" : params.has("intro") ? "intro" : "picker");   // ?boot / ?intro start later in the flow
+  // ?boot (or ?boot=2 for the second boot screen) / ?intro start later in the flow
+  if (params.has("boot")) toBoot(Math.max(0, (parseInt(params.get("boot"), 10) || 1) - 1));
+  else show(params.has("intro") ? "intro" : "picker");
 </script>
 </body>
 </html>
