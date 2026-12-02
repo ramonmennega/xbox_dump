@@ -652,6 +652,44 @@ Still to read before anything can be drawn without guessing:
 - [ ] The boot flow block that leads from the intro video to the settings host screen.
 - [ ] The full `data.rpf` carve is only in the sandbox; write it to `rpf_out/data/` if wanted (1.4 GiB, 26,488 files).
 
+### `PSIN` format and the UI style sheet decoded (2 December, late)
+
+**`PSIN` format — confirmed for structure, names mostly unknown.** `tools/pso.py` reads it; the layout is written at the top of that file. In short: sections `PSIN` (data), `LSCH` (struct schema), `LENM` (enums) and `LSNS` (not read); data is a list of typed blocks; pointers are block number plus byte offset; the schema gives every struct's size and its members' offsets and types. Check: with 16-byte block alignment the blocks end exactly at the end of the `PSIN` section, and the tree walks from the root to all 1,172 styles without a bad pointer.
+
+Two things had to be handled on the way:
+
+- **Raw tail blocks.** The style sheet's last block (5,540 bytes) is stored uncompressed in the archive, so the carver stopped 5,540 bytes short. It was rebuilt by hand from the archive (`rpf_out/data_styles/stylesheet_001C33F000.psin`). `tools/carve_rpf.py` does **not** handle raw blocks yet, so other files whose last block is incompressible are also cut short.
+- **Two array layouts** (types 0x5C and 0x52) with different field orders.
+
+**The style sheet** (`rpf_out/data_styles/stylesheet_001C33F000.txt`, 95,346 lines):
+
+- Root -> 5 themes: `DEFAULT_THEME` (1,111 styles) and four arcade-game themes (23, 12, 12 and 14 styles).
+- Each style has a name (resolved from the names used in the UI definitions) and a list of variants; each variant has a list of property objects plus two selector values.
+- Property objects seen: a text block (font reference, numbers, a 16-bit size, several enums), a colour reference (colour name plus a value that is 100 in the cases looked at), an outline/effect block, layout blocks with `width`, `height`, `padding`, `size`, `type`, `rows`, `columns`, `orientation`.
+
+**The prompt text, read from the files.** The hint control `hud/controls/input_hints/hud_input_hint` uses the styles `BUTTON_PROMPT_TEXT_NEUTRAL_ENABLED` (label) and `BUTTON_PROMPT_ICON_ENABLED` (button icon). The first variant of `BUTTON_PROMPT_TEXT_NEUTRAL_ENABLED` contains:
+
+| Field (name hash) | Value | Meaning |
+| --- | --- | --- |
+| `#4F77C288` | `#E15D6DEF` | a hashed reference, presumably the font: **hypothesis** |
+| `#DEFE55EE` | 1330140418 (bytes `02 55 48 4F`) | unknown |
+| `#2BAED8C4`, `#5783F24C`, `#4F7D3D07` | -16.5, 0.7, 4 | unknown numbers |
+| `#2A3F3AFD` | 84 | 16-bit number; text size in the 2160-line layout space is a **hypothesis** |
+| colour block | `COLOR_TEXT_LIGHT_EMPHASIS_XHIGH`, 100 | text colour, by name |
+| effect block | `COLOR_EFFECT_OUTLINE`, 12 | an outline or shadow |
+
+Whether this control is the one that draws the three prompts on the settings host screen is **not established**; it is the generic hint control.
+
+**Field names.** Schema names are hashes. A word-list pass (English dictionary, executable tokens, a typography vocabulary, common prefixes) recovered only 14 of 769: `width`, `height`, `padding`, `size`, `type`, `row`, `rows`, `column`, `columns`, `orientation`, `params`, `normal`, `background_warning`, `uivariantdisabled`. They are in `names/pso_names.txt`. So values are readable but most fields are still unlabelled.
+
+Still to read:
+
+- [ ] Colour values: the colour names are resolved, the RGBA behind each name is not found yet (candidate: the `PSIN` files at `0x1C330000` and `0x1C2B9000`).
+- [ ] Which font `#E15D6DEF` is, and the font data itself.
+- [ ] Field names for the text block (which number is size, spacing, line height, case).
+- [ ] The style `BUTTON_PROMPT_ICON_ENABLED` and how an input token becomes a button picture.
+- [ ] Raw-block support in the carver.
+
 ### Failed experiments
 
 - Linear (row-major) decoding of any resource: wrong, all data is swizzled.
@@ -910,6 +948,7 @@ Use these labels throughout future reports:
 | `tools/carve_rpf.py`, `rpf_out/`    | Extraction of zlib-stored files from RPF9 archives (`rpf_out/` not in git) |
 | `tools/rbf.py`, `rpf_out/data_ui/`  | RBF0 reader and the 1,260 decoded UI definition dumps |
 | `tools/text_tables.py`, `rpf_out/data_text/` | Text table reader; English main table and resolved UI labels |
+| `tools/pso.py`, `rpf_out/data_styles/` | PSIN reader; the decoded UI style sheet |
 | `resource_spans/`, `resource_spans_ui/` | Full-span resource binaries and `span_index.csv` |
 | `span_previews/`, `span_previews_ui/` | Detiled mip 0 previews and `preview_index.csv` |
 
