@@ -275,8 +275,8 @@ pub fn analyze_pe(file: &mut File, file_size: u64) -> Result<PeAnalysis, String>
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use std::fs;
+    use super::analyze_pe;
+    use std::fs::{self, File};
     use std::io::Write;
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -286,97 +286,111 @@ mod tests {
             .duration_since(UNIX_EPOCH)
             .expect("clock")
             .as_nanos();
-        std::env::temp_dir().join(format!("pe_test_{label}_{}_{nanos}.bin", std::process::id()))
+
+        std::env::temp_dir().join(format!(
+            "pe_test_{label}_{}_{nanos}.bin",
+            std::process::id()
+        ))
     }
 
     #[test]
-    fn rejects_non_mz_header() {
-        let path = temp_file_path("non_mz");
-        {
-            let mut f = File::create(&path).expect("create");
-            f.write_all(b"NOT_AN_EXE_HEADER_AT_ALL").expect("write");
-        }
-        let mut f = File::open(&path).expect("open");
-        let len = f.metadata().expect("meta").len();
-        let err = analyze_pe(&mut f, len).unwrap_err();
-        let _ = fs::remove_file(&path);
-        assert!(err.contains("missing MZ signature"));
+fn rejects_non_mz_header() {
+    let path = temp_file_path("non_mz");
+
+    {
+        let mut f = File::create(&path).expect("create");
+        let mut buf = vec![0u8; 0x40];
+        buf[..24].copy_from_slice(b"NOT_AN_EXE_HEADER_AT_ALL");
+        f.write_all(&buf).expect("write");
     }
+
+    let mut f = File::open(&path).expect("open");
+    let len = f.metadata().expect("meta").len();
+    let err = analyze_pe(&mut f, len).unwrap_err();
+
+    let _ = fs::remove_file(&path);
+
+    assert!(err.contains("missing MZ signature"), "Unexpected error: {err}");
+}
 
     #[test]
     fn parses_minimal_pe32_plus_with_d3d12_import() {
         let path = temp_file_path("pe32_plus");
-        // Layout:
-        // 0x00..0x40: DOS header with e_lfanew = 0x40
-        // 0x40..0x58: PE\0\0 + COFF (x86_64 = 0x8664, 1 section, opt_size = 0x80)
-        // 0x58..0xD8: PE32+ optional header (0x020B, entry=0x1000, base=0x140000000, import dir at 0x70 -> RVA 0x1000, size 0x28)
-        // 0xD8..0x100: 1 section (.rdata: vaddr=0x1000, vsize=0x200, raw_off=0x100, raw_size=0x200)
-        // 0x100..: import descriptor at raw 0x100 (ILT RVA=0x1028, Name RVA=0x1038, IAT RVA=0x1028) + null desc
-        // raw 0x128 (RVA 0x1028): ILT entry -> RVA 0x1044 + null
-        // raw 0x138 (RVA 0x1038): "d3d12.dll\0"
-        // raw 0x144 (RVA 0x1044): hint u16(0) + "D3D12CreateDevice\0"
+
         let mut buf = vec![0u8; 0x200];
+
         buf[0..2].copy_from_slice(b"MZ");
         buf[0x3c..0x40].copy_from_slice(&0x40u32.to_le_bytes());
 
         let coff = 0x40usize;
+
         buf[coff..coff + 4].copy_from_slice(b"PE\0\0");
-        buf[coff + 4..coff + 6].copy_from_slice(&0x8664u16.to_le_bytes());
-        buf[coff + 6..coff + 8].copy_from_slice(&1u16.to_le_bytes());
-        buf[coff + 20..coff + 22].copy_from_slice(&0x80u16.to_le_bytes());
+        buf[coff + 4..coff + 6]
+            .copy_from_slice(&0x8664u16.to_le_bytes());
+        buf[coff + 6..coff + 8]
+            .copy_from_slice(&1u16.to_le_bytes());
+        buf[coff + 20..coff + 22]
+            .copy_from_slice(&0x80u16.to_le_bytes());
 
         let opt = coff + 24;
+
         buf[opt..opt + 2].copy_from_slice(&0x020bu16.to_le_bytes());
-        buf[opt + 16..opt + 20].copy_from_slice(&0x1000u32.to_le_bytes());
-        buf[opt + 24..opt + 32].copy_from_slice(&0x1_4000_0000u64.to_le_bytes());
+        buf[opt + 16..opt + 20]
+            .copy_from_slice(&0x1000u32.to_le_bytes());
+        buf[opt + 24..opt + 32]
+            .copy_from_slice(&0x1_4000_0000u64.to_le_bytes());
+
         let imp_dir_entry = opt + 112 + 8;
-        buf[imp_dir_entry..imp_dir_entry + 4].copy_from_slice(&0x1000u32.to_le_bytes());
-        buf[imp_dir_entry + 4..imp_dir_entry + 8].copy_from_slice(&0x28u32.to_le_bytes());
+
+        buf[imp_dir_entry..imp_dir_entry + 4]
+            .copy_from_slice(&0x1000u32.to_le_bytes());
+        buf[imp_dir_entry + 4..imp_dir_entry + 8]
+            .copy_from_slice(&0x28u32.to_le_bytes());
 
         let sec = opt + 0x80;
+
         buf[sec..sec + 6].copy_from_slice(b".rdata");
-        buf[sec + 8..sec + 12].copy_from_slice(&0x200u32.to_le_bytes());
-        buf[sec + 12..sec + 16].copy_from_slice(&0x1000u32.to_le_bytes());
-        buf[sec + 16..sec + 20].copy_from_slice(&0x200u32.to_le_bytes());
-        buf[sec + 20..sec + 24].copy_from_slice(&0x100u32.to_le_bytes());
+        buf[sec + 8..sec + 12]
+            .copy_from_slice(&0x200u32.to_le_bytes());
+        buf[sec + 12..sec + 16]
+            .copy_from_slice(&0x1000u32.to_le_bytes());
+        buf[sec + 16..sec + 20]
+            .copy_from_slice(&0x200u32.to_le_bytes());
+        buf[sec + 20..sec + 24]
+            .copy_from_slice(&0x100u32.to_le_bytes());
 
         let raw_base = 0x100usize;
-        buf[raw_base..raw_base + 4].copy_from_slice(&0x1028u32.to_le_bytes());
-        buf[raw_base + 12..raw_base + 16].copy_from_slice(&0x1038u32.to_le_bytes());
-        buf[raw_base + 16..raw_base + 20].copy_from_slice(&0x1028u32.to_le_bytes());
 
-        buf[raw_base + 0x28..raw_base + 0x30].copy_from_slice(&0x1044u64.to_le_bytes());
-        buf[raw_base + 0x38..raw_base + 0x42].copy_from_slice(b"d3d12.dll\0");
-        buf[raw_base + 0x44..raw_base + 0x46].copy_from_slice(&0u16.to_le_bytes());
-        buf[raw_base + 0x46..raw_base + 0x58].copy_from_slice(b"D3D12CreateDevice\0");
+        buf[raw_base..raw_base + 4]
+            .copy_from_slice(&0x1028u32.to_le_bytes());
+        buf[raw_base + 12..raw_base + 16]
+            .copy_from_slice(&0x1038u32.to_le_bytes());
+        buf[raw_base + 16..raw_base + 20]
+            .copy_from_slice(&0x1028u32.to_le_bytes());
+
+        buf[raw_base + 0x28..raw_base + 0x30]
+            .copy_from_slice(&0x1044u64.to_le_bytes());
+        buf[raw_base + 0x38..raw_base + 0x42]
+            .copy_from_slice(b"d3d12.dll\0");
+        buf[raw_base + 0x44..raw_base + 0x46]
+            .copy_from_slice(&0u16.to_le_bytes());
+        buf[raw_base + 0x46..raw_base + 0x58]
+            .copy_from_slice(b"D3D12CreateDevice\0");
 
         {
             let mut f = File::create(&path).expect("create");
             f.write_all(&buf).expect("write");
         }
+
         let mut f = File::open(&path).expect("open");
         let len = f.metadata().expect("meta").len();
         let analysis = analyze_pe(&mut f, len).expect("analyze");
+
         let _ = fs::remove_file(&path);
 
         assert_eq!(analysis.architecture, "x86_64");
         assert_eq!(analysis.graphics_apis, vec!["Direct3D 12"]);
         assert_eq!(analysis.imports.len(), 1);
         assert_eq!(analysis.imports[0].symbol, "D3D12CreateDevice");
-    }
-        #[test]
-    fn rejects_non_mz_header() {
-        let path = unique_temp_path("non_mz", "bin");
-        {
-            let mut f = File::create(&path).expect("create");
-            let mut buf = vec![0u8; 0x40];
-            buf[..24].copy_from_slice(b"NOT_AN_EXE_HEADER_AT_ALL");
-            f.write_all(&buf).expect("write");
-        }
-        let mut f = File::open(&path).expect("open");
-        let len = f.metadata().expect("meta").len();
-        let err = analyze_pe(&mut f, len).unwrap_err();
-        let _ = fs::remove_file(&path);
-        assert!(err.contains("missing MZ signature"));
     }
 }

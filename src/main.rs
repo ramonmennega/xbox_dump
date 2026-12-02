@@ -1,9 +1,11 @@
 mod input;
 mod model;
-mod pe;
 mod renderer;
 mod scanner;
+mod pe;
+mod bcpack;
 pub mod ttpf;
+pub mod rds5;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
