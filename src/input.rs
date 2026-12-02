@@ -2,9 +2,14 @@ use gilrs::{Button, EventType, Gilrs};
 use winit::event::{ElementState, KeyEvent, WindowEvent};
 use winit::keyboard::{Key, NamedKey};
 
+/// Textures skipped by PageUp/PageDown (and LB/RB on a controller).
+pub const TEXTURE_PAGE: i32 = 50;
+
 pub enum InputAction {
     NextImage,
     PrevImage,
+    /// Step through the textures inside the selected `.ttpf` (signed step).
+    StepTexture(i32),
     Resize(u32, u32),
     Redraw,
     Close,
@@ -57,6 +62,10 @@ impl ControllerInput {
                 EventType::ButtonPressed(button, _) => match button {
                     Button::DPadRight | Button::South => return InputAction::NextImage,
                     Button::DPadLeft | Button::East => return InputAction::PrevImage,
+                    Button::DPadDown => return InputAction::StepTexture(1),
+                    Button::DPadUp => return InputAction::StepTexture(-1),
+                    Button::RightTrigger => return InputAction::StepTexture(TEXTURE_PAGE),
+                    Button::LeftTrigger => return InputAction::StepTexture(-TEXTURE_PAGE),
                     Button::Select => return InputAction::Close,
                     _ => {}
                 },
@@ -85,6 +94,10 @@ pub fn handle_window_event(event: &WindowEvent) -> InputAction {
                 InputAction::NextImage
             }
             Key::Named(NamedKey::ArrowLeft) => InputAction::PrevImage,
+            Key::Named(NamedKey::ArrowDown) => InputAction::StepTexture(1),
+            Key::Named(NamedKey::ArrowUp) => InputAction::StepTexture(-1),
+            Key::Named(NamedKey::PageDown) => InputAction::StepTexture(TEXTURE_PAGE),
+            Key::Named(NamedKey::PageUp) => InputAction::StepTexture(-TEXTURE_PAGE),
             Key::Named(NamedKey::Escape) => InputAction::Close,
             _ => InputAction::None,
         },

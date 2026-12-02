@@ -1,0 +1,2 @@
+record,format,width,height,depth_or_slices,mode,status,png
+0,BC7,1024,512,1,0,ok_64K,record_00000_BC7_1024x512.png
