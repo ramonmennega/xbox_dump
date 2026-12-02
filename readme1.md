@@ -529,6 +529,20 @@ Where the UI names landed: small icons are well covered (161 of 974 128x128 BC7,
 
 The named UI textures are in-game phone and HUD assets (apps, contacts, map filters, payment, vehicle controls). No name containing `frontend`, `pause`, `landing`, `title` or `loading` has hit, so either the main menu uses differently named textures or its assets live outside `ttdb_ui` (for example in the `.rpf` archives or `movies.rpf`). `credits_vi_logo` is the only logo-type name found.
 
+### Main-menu candidates in `ttdb_ui` (by eye, 2 December)
+
+All 455 landscape or square textures of 1024 px and up were laid out as contact sheets in `span_previews_ui/menu_candidates/` and looked through.
+
+What they are, by eye: the 343 at 1024x512 are almost all mission or chapter still images and in-game computer, phone and web screens. The larger ones are mostly arcade mini-game art, ATM screens and an in-game console dashboard. None of that is the main menu.
+
+Shortlist (`shortlist.png`), **hypothesis** only:
+
+- Logos: #1428 (full colour game logo), #7423 `credits_vi_logo`, #6881 (outline "VI" on dark), #7360 (dark emblem, unidentified).
+- A set of 17 flat one-colour silhouette illustrations at 2048x1024 with transparency (palms, skyline, yacht, sea plane, sports car, flamingos, parasols, cocktail, pistol, fence, pool ladder): #272, #575, #809, #1679, #1831, #2234, #3125, #3301, #3302, #3993, #4377, #4684, #5018, #5961, #6590, #7602, #8326. Same style, so they are one set of backdrop art; where the game uses them is not established.
+- #602 (palm corner) and #8214 (road map lines), 1024x1024.
+
+Not yet looked at: the 827 portrait textures (512x1024 and taller) and everything below 1024 px.
+
 ### Failed experiments
 
 - Linear (row-major) decoding of any resource: wrong, all data is swizzled.
