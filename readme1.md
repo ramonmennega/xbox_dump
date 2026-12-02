@@ -671,7 +671,7 @@ Two things had to be handled on the way:
 
 | Field (name hash) | Value | Meaning |
 | --- | --- | --- |
-| `#4F77C288` | `#E15D6DEF` | a hashed reference, presumably the font: **hypothesis** |
+| `#4F77C288` | `#E15D6DEF` = `$font16` | the font alias (name confirmed by hash on 2 December, see "Fonts found" below) |
 | `#DEFE55EE` | 1330140418 (bytes `02 55 48 4F`) | unknown |
 | `#2BAED8C4`, `#5783F24C`, `#4F7D3D07` | -16.5, 0.7, 4 | unknown numbers |
 | `#2A3F3AFD` | 84 | 16-bit number; text size in the 2160-line layout space is a **hypothesis** |
@@ -685,7 +685,8 @@ Whether this control is the one that draws the three prompts on the settings hos
 Still to read:
 
 - [ ] Colour values: the colour names are resolved, the RGBA behind each name is not found yet (candidate: the `PSIN` files at `0x1C330000` and `0x1C2B9000`).
-- [ ] Which font `#E15D6DEF` is, and the font data itself.
+- [x] The font data itself: found, vector fonts in the Scaleform font libraries (see "Fonts found" below).
+- [ ] Which real font the alias `$font16` (`#E15D6DEF`) points to: the alias table is not found.
 - [ ] Field names for the text block (which number is size, spacing, line height, case).
 - [ ] The style `BUTTON_PROMPT_ICON_ENABLED` and how an input token becomes a button picture.
 - [ ] Raw-block support in the carver.
@@ -728,6 +729,59 @@ Together with the earlier table, every archive except `story000.rpf`, `story000_
 - `001C29C000_InputContextStyleStore.txt` — **which input each UI message uses**, per context (`FRONTEND_CORE`, `FRONTEND_BASE`, `GAME_MENU_CORE`, ...). Example: `rage__fwuiInputMessageAccept` -> `INPUT_FRONTEND_ACCEPT`, `uiInputMessageRenameLoadout` -> `INPUT_FRONTEND_Y`. `uiInputMessageToAccountPicker` is **not** in this store, so the Y on the account-picker prompt is not explained yet.
 - `001C33E000_SafeframeConfig.txt` — safe-frame profiles. `safeframe_prompts` has `SafeframeX="0.9"` and `SafeframeY="0.9"`; `default` is also 0.9; `safeframe_hud` 0.95; `safeframe_main_screen` 1.0. This is the first **file-sourced layout number for where prompts sit**: inside the central 90% of the screen.
 - `001C264910_CTuningFile.txt` — an empty tuning file.
+
+### Fonts found; converter store decoded (2 December, late)
+
+**The game's fonts are found, as vector outlines.** `data.rpf` holds 87 Scaleform GFx movies (magic `GFX`, an uncompressed SWF container). `tools/gfx.py` reads the header and tag list and lists the fonts. All 87 are exported by name to `rpf_out/data_gfx/` with an `index.csv`; the font list is in `gfx_fonts.csv` (122 fonts).
+
+| Archive offset | Movie | Fonts |
+| --- | --- | ---: |
+| `0x0A3FF000` | `gfxfontlib_chinese_simplified` | 21 |
+| `0x0A983000` | `gfxfontlib_chinese_traditional` | 21 |
+| `0x0ADF3000` | `gfxfontlib_efigs` (English, French, Italian, German, Spanish) | 17 |
+| `0x0AE83000` | `gfxfontlib_japanese` | 21 |
+| `0x0B2F2000` | `gfxfontlib_jefigs` | 21 |
+| `0x0B761000` | `gfxfontlib_korean` | 20 |
+
+The 17 fonts of `gfxfontlib_efigs`, by their own names in the file: `futura_book`, `pricedown_italic`, `gta_art_deco_regular`, `robin_pro_regular`, `machine_pro`, `gta_art_deco_condensed_heavy`, `rage_italic`, `robin_pro_bold`, `gta_art_deco_currency_condensed_bold`, `gta_art_deco_condensed_bold_monospaced`, `gta_art_deco_gamer_condensed_bold`, `gta_subtract`, `pricedown`, `bookman_oldstyle_bold`, `gta_art_deco_regular_monospaced`, `gta_art_deco_condensed_bold`, `gta_art_deco_bold`. Each is a `DefineFont3` tag with glyph outlines, a character table and advance widths (1024-unit em, coordinates in 1/20 unit). Glyph outlines are not drawn yet.
+
+The other movies include `input_icons` (the button icons, not opened yet), `hud`, `minimap`, `phone`, `credits`, `loading_screen_00` to `_36` and the vehicle instrument sets.
+
+**The font reference in the style sheet is an alias: `#E15D6DEF` = `$font16`.** The executable contains the strings `$font0`, `$font1`, `$font7` and `$font24`; hashing `$font0` ... `$font64` matches every font reference in the style sheet (names in `names/font_names.txt`). The style sheet uses the aliases 1, 3, 11 to 23, 25, 26 and 28 to 30. Examples: `$font16` button prompts and pickers, `$font19` prices and cash, `$font18` ammo counters, `$font26`/`$font28`-`$font30` credits.
+
+**Unknown: which font each alias means.** There are more aliases than fonts, and the same font has a different number in each library, so the alias is not the font's number in the file. No file found so far links `$font16` to a font name: the strings `art_deco`, `robin_pro`, `fontmap`, `$font` (ASCII and UTF-16) occur nowhere in `data.rpf`, `common.rpf`, `script.rpf` or the executable outside the font libraries, and the hashes of the font names occur in no carved file. `gta_art_deco_condensed_bold` looks like the screenshot, but that is a **hypothesis**, not read from a file.
+
+**The file at `0x1C330000` is a converter store, not a colour table.** With the two map types decoded (`tools/pso.py`: keyed list `0x71`, hash map `0x75`, 64-bit id `0x84D`), the whole file reads: 193 named entries, each turning an input value into a style or colour **name**. Dump: `rpf_out/data_styles/converters_001C330000.txt`.
+
+- 96 entries map a small number to a name, e.g. one maps 0..5 to `COLOR_TEXT_LIGHT_EMPHASIS_XHIGH`, `COLOR_TEXT_DARK_EMPHASIS_XHIGH`, `COLOR_TEXT_DARK_EMPHASIS_HIGH`, `COLOR_STATE_WARNING_PAYMENT_APP`, ...
+- 65 entries hold four names, e.g. `BUTTON_PROMPT_TEXT_NEUTRAL_DISABLED` / `BUTTON_PROMPT_TEXT_NEUTRAL_ENABLED` (which style a prompt takes when disabled or enabled).
+- **Correction:** the "second-level hashes" `#B201E8E5` and `#B5E3D8B2` in the previous two sections are simply other colour names (`COLOR_TEXT_DARK_EMPHASIS_HIGH`, `COLOR_STATE_WARNING_PAYMENT_APP`). There is no second level. The searches of the other archives for the colour-name hash itself still stand: no hits.
+
+So this file gives no RGBA values. **The colour values are still not found.**
+
+**Other things read from the style sheet in this step**
+
+- Enum tables were read with the wrong record size (8 bytes instead of 16); fixed. Enum values now print with all their names (still hashes).
+- The value next to a colour name (100 for the prompt text) has its own type, different from plain integers. Opacity in percent is a **hypothesis**.
+- One text field is a 16-bit enum with the values 0, 0x2026, 0xFFFE and 0xFFFF. 0x2026 is the Unicode ellipsis character, so this field is very likely the truncation character (**hypothesis**).
+- `LSNS` section: three groups of 16-byte records with no visible structure (does not compress, shares no values with the data). Not names in clear text. Purpose unknown.
+- Every byte of the style sheet's struct blocks is reached from the root, so it has no hidden font or colour table.
+
+**Field names: no progress.** A fresh attempt on the 323 unknown names of these two files: 448,655 single words (English dictionary, executable tokens, every name in the UI definition files) and 29.5 million two-word combinations of a 3,842-word UI vocabulary, with and without `_`. Zero hits. Three-word combinations would give more chance hits than real ones, so that was not run.
+
+**State of "no guessing" for the button prompts**
+
+| Item | From the files? |
+| --- | --- |
+| Label text, style name, enabled/disabled style switch | yes |
+| Font alias (`$font16`), the fonts themselves | yes |
+| Which font the alias means | no |
+| Colour name, outline name | yes |
+| RGBA of those colours | no |
+| Safe frame (0.9) | yes |
+| Meaning of the text numbers (-16.5, 0.7, 4, 84) | no |
+
+Next options: draw glyphs from `DefineFont3` so text can be rendered in the game's fonts; open `input_icons` (button icons); look for the alias table and colour table in the parts of `data.rpf` the carver cannot see (raw blocks), or via the table of contents.
 
 ### Failed experiments
 

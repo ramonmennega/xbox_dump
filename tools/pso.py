@@ -3,13 +3,23 @@
 Worked out from the UI style sheet (archive offset 0x1C33F000):
 
   Sections: tag (4 bytes) + big-endian u32 size, back to back:
-    PSIN  data      LSCH  struct schema      LENM  enums      LSNS  (not read)
+    PSIN  data      LSCH  struct schema      LENM  enums      LSNS  (not read:
+    groups of 16-byte records that look random; purpose unknown)
+  LENM: 24-byte enum records (u32 name hash, u32, 8 x 0xEE, u32 value count,
+    u32 0), then per value 16 bytes (i64 value, u32 name hash, u32 0).
   PSIN: a list of 16-byte block headers (u32 type, u32 size, 8 x 0xAA), then
     the blocks, each aligned to 16 bytes. Block type 7 holds pointers; every
     other block holds structs of the type with that hash.
   Pointer (u64): low 20 bits = block number (1-based), the rest = byte offset.
   Array type 0x5C: u32 count, u32 capacity, u64 pointer.
   Array type 0x52: u64 pointer, u16 count, u16 capacity, u32 0.
+  Keyed list 0x71: u64, u64 pointer, u16 count, u16 capacity; the elements are
+    (key, value) pairs sorted by key. The member's reference holds the member
+    numbers of the key and value descriptors (value << 16 | key).
+  Map 0x75: u32 group count, u32 entry count, u64 pointer to the groups. A
+    group is 16 control bytes followed by 16 (key, value) slots; a control
+    byte with the top bit set marks an empty slot.
+  Type 0x84D: a 64-bit id (the object's own name hash sits in the low half).
   LSCH: 32-byte struct records (u32 name hash, u32 signature, u32 flags, u32 0,
     8 x 0xAA, u32 size, u16 0, u16 member count), then 16-byte member records
     (u32 name hash, u32 offset, u16 type, u16 sub, u32 reference).
@@ -50,7 +60,8 @@ TYPES = {
     0x01: (1, "bool"), 0x11: (1, "u8"), 0x13: (2, "u16"), 0x10: (4, "u32"),
     0x14: (4, "u32"), 0x21: (4, "float"), 0x4A: (4, "hash"),
     0x60: (1, "enum"), 0x61: (2, "enum"), 0x62: (4, "enum"), 0x64: (4, "flags"), 0x65: (4, "flags"),
-    0x30: (8, "vec2"), 0x34: (16, "vec4"), 0x24F: (8, "raw8"),
+    0x30: (8, "vec2"), 0x34: (16, "vec4"), 0x24F: (8, "raw8"), 0x84D: (8, "id"),
+    0x71: (24, "keyed"), 0x75: (16, "map"),
     0x07: (8, "pointer"), 0x52: (16, "array"), 0x5C: (16, "array"), 0x05: (0, "struct"),
 }
 
@@ -101,9 +112,10 @@ class Pso:
             order.append((h, count))
             p += 24
         for h, count in order:
-            self.enums[h] = {struct.unpack_from("<i", d, p + 8 * k + 4)[0]:
-                             struct.unpack_from("<I", d, p + 8 * k)[0] for k in range(count)}
-            p += 8 * count
+            # 16 bytes per value: i64 value, u32 name hash, u32 0
+            self.enums[h] = {struct.unpack_from("<q", d, p + 16 * k)[0]:
+                             struct.unpack_from("<I", d, p + 16 * k + 8)[0] for k in range(count)}
+            p += 16 * count
 
     def name(self, h):
         return self.names.get(h, f"#{h:08X}")
@@ -149,6 +161,31 @@ class Pso:
             elif kind in ("vec2", "vec4"):
                 vals = struct.unpack_from(f"<{width // 4}f", d, p)
                 out.append(f"{pad}{label} = ({', '.join(f'{v:g}' for v in vals)})")
+            elif kind == "id":
+                v = struct.unpack_from("<Q", d, p)[0]
+                out.append(f"{pad}{label} = {self.name(v) if v < 1 << 32 else f'#{v:016X}'}")
+            elif kind in ("keyed", "map"):
+                kdesc, vdesc = members[ref & 0xFFFF], members[ref >> 16]
+                ksize = TYPES[kdesc[2]][0]
+                vsize = self.structs[vdesc[4]][0] if vdesc[2] == 0x05 else TYPES[vdesc[2]][0]
+                voff = (ksize + min(vsize, 8) - 1) // min(vsize, 8) * min(vsize, 8)
+                pair = (voff + vsize + 7) // 8 * 8 if max(ksize, vsize) >= 8 else voff + vsize
+                slots = []
+                if kind == "keyed":
+                    _, ptr, count = struct.unpack_from("<QQH", d, p)
+                    target = self.resolve(ptr)
+                    slots = [target[1] + k * pair for k in range(count)] if target else []
+                else:
+                    groups, count, ptr = struct.unpack_from("<IIQ", d, p)
+                    target = self.resolve(ptr)
+                    for g in range(groups if target else 0):
+                        base = target[1] + g * (16 + 16 * pair)
+                        slots += [base + 16 + k * pair for k in range(16) if d[base + k] < 0x80]
+                out.append(f"{pad}{label} {{{count}}}")
+                for q in slots:
+                    key = int.from_bytes(d[q:q + ksize], "little")
+                    key = self.name(key) if kdesc[2] in (0x4A, 0x84D) else str(key)
+                    self.dump_value(f"{key}:", vdesc, q + voff, depth + 1, out, seen)
             elif kind == "raw8":
                 out.append(f"{pad}{label} = raw {d[p:p + 8].hex(' ')}")
             elif kind == "struct":
@@ -179,6 +216,24 @@ class Pso:
                     out.append(f"{pad}  (elements of type {elem[2]:#x} not decoded)")
             else:
                 out.append(f"{pad}{label} = ? ({kind})")
+
+    def dump_value(self, label, desc, at, depth, out, seen):
+        """One value described by a member record, printed as 'label value'."""
+        pad, d, typ = "  " * depth, self.d, desc[2]
+        width, kind = TYPES.get(typ, (0, f"type{typ:#x}"))
+        if kind == "pointer":
+            self.dump_pointer(label, struct.unpack_from("<Q", d, at)[0], depth, out, seen)
+        elif kind == "struct":
+            out.append(f"{pad}{label} {self.name(desc[4])}")
+            self.dump_struct(desc[4], at, depth + 1, out, seen)
+        elif kind == "hash":
+            out.append(f"{pad}{label} {self.name(struct.unpack_from('<I', d, at)[0])}")
+        elif kind == "float":
+            out.append(f"{pad}{label} {struct.unpack_from('<f', d, at)[0]:g}")
+        elif kind == "raw8":
+            out.append(f"{pad}{label} raw {d[at:at + 8].hex(' ')}")
+        else:
+            out.append(f"{pad}{label} {int.from_bytes(d[at:at + width], 'little')}")
 
     def dump_pointer(self, label, pointer, depth, out, seen):
         pad = "  " * depth
