@@ -20,3 +20,4 @@ __pycache__/
 *.bk2
 /menu_rebuild/assets/
 /menu_rebuild/*.png
+/rpf_out/

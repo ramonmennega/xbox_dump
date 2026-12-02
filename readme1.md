@@ -576,6 +576,26 @@ Also checked:
 - `platform.ttpf` holds a single 1024x512 texture: an illustration of an Xbox controller. No button glyphs.
 - A targeted name search for star, wanted-level and controller-button texture names (about 100 words in two- and three-word combinations, with and without the UI vocabulary) found no new names.
 
+### RPF9 archives are readable without their table of contents (2 December)
+
+**Working rule from the owner:** nothing about how the menu looks may be guessed. Layout, text, fonts and colours have to be read from the game files. `menu_rebuild/` drafts 1 and 2 were built from memory and a screenshot, so they are placeholders only.
+
+What the `.rpf` archives are (magic `RPF9`, written `9FPR`):
+
+- **Confirmed:** a 0x40-byte header, then a high-entropy table of contents. The first 32 bytes after the header are identical in `common.rpf`, `appdata0.rpf` and `script.rpf`, which fits an encrypted table. It has not been decoded and no attempt was made to decrypt it.
+- **Confirmed:** the file data itself is not encrypted. It is stored as ordinary zlib streams, one stream per 64 KiB of file. `tools/carve_rpf.py` finds the streams, joins consecutive full blocks into files and writes them out. File names are lost this way.
+- `common.rpf`: 277 files, 50.2 MiB unpacked, 261 of them XML (timecycle data, vehicle points, tuning files, content change sets). Written to `rpf_out/common/` (not in git).
+- `data.rpf`: 25,988 files, 668 MiB unpacked; 25,633 binary, 349 text-like, 6 XML. Not written out yet.
+- Not checked: whether some files are stored raw or with another codec (those would be missed), and the other archives.
+
+**The menu is defined in `data.rpf` — confirmed by strings found there:**
+
+- Files starting with `RBF0` are UI definitions. They carry readable node and type names: `UIScreen`, `uiScreenHotkeyBehavior`, `openAccountPicker`, `uiInputMessageToAccountPicker`, `uiTriggeredFeedbackSound`, and the label key `DISP_ACCOUNT_PICKER` (carved files 17229, 17243, 18134, 18181).
+- Text tables hold the visible strings, for example `Press ~1~ to enable screen narration. Screen Narration (Off)`, `Screen Narration Speed`, `Screen Narration Volume` (carved files 2385 and 2558; both have `0DRP` at byte 16).
+- So the three prompts in the reference screenshot have a source in the files: a `UIScreen` definition with hotkey behaviours, plus label keys resolved through a text table.
+
+Next: write out `data.rpf`, write a reader for `RBF0` (to dump each UI definition as a readable tree) and for the text tables (label key to text), then find the screen that owns the account-picker, narration and player prompts and read its layout, fonts and colours from there.
+
 ### Failed experiments
 
 - Linear (row-major) decoding of any resource: wrong, all data is swizzled.
@@ -830,7 +850,8 @@ Use these labels throughout future reports:
 | `names/known_names.txt`             | Texture names recovered so far |
 | `tools/carve_bink.py`, `movies_index.csv` | Bink 2 video index and extraction from `movies.rpf` |
 | `movies_out/`                       | Extracted `.bk2` videos (not in git) |
-| `menu_rebuild/`                     | Main-menu reconstruction page (draft); `assets/` holds game-derived images and is not in git |
+| `menu_rebuild/`                     | Main-menu reconstruction page (placeholder drafts); `assets/` holds game-derived images and is not in git |
+| `tools/carve_rpf.py`, `rpf_out/`    | Extraction of zlib-stored files from RPF9 archives (`rpf_out/` not in git) |
 | `resource_spans/`, `resource_spans_ui/` | Full-span resource binaries and `span_index.csv` |
 | `span_previews/`, `span_previews_ui/` | Detiled mip 0 previews and `preview_index.csv` |
 
