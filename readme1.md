@@ -806,6 +806,34 @@ Read from the file:
 
 **Still unknown:** which button number each prompt asks for (the link from `INPUT_FRONTEND_Y` etc. to `Button_33` is by picture only, no table found), the icon's drawn size on screen, and everything listed as "no" in the table above.
 
+### What the carver cannot read in `data.rpf` (2 December, 21:00)
+
+`tools/rpf_gaps.py` lists every part of an archive that is not inside a complete zlib stream. For `data.rpf` (481,544,304 bytes):
+
+| | Count | Bytes |
+| --- | ---: | ---: |
+| Complete zlib streams (readable) | 28,509 | 423,279,355 stored, 1,403,250,069 unpacked |
+| Unread regions of 32 bytes or more | 377 | 19,852,797 |
+| ... of those with entropy above 7.5 bits/byte | 324 | 18,720,321 |
+| ... of those starting with a zlib header that then breaks off | 213 | 9,378,319 |
+
+So about 4% of the archive is unread, and nearly all of it looks random.
+
+What is known about these regions:
+
+- All start on a 16-byte boundary, like normal files.
+- 39 of them end in a readable trailer: `LGID` (8 bytes), `LRSC` (88 bytes, containing `0DRP`), `CHKS` (20 bytes). So they are complete files with a plain trailer and an unreadable body.
+- The 213 that start like a zlib stream unpack correctly for a while (a few hundred bytes up to about 64 KiB of output) and then fail. They are not simply truncated: the bytes after the failure point are random-looking.
+- No shared keystream: XOR of two unrelated regions is random. Two regions with the same first 20 bytes turned out to be identical copies of one file.
+- 16-byte blocks repeat at 16-byte alignment far more than random or compressed data would (one block 42 times, another 41 times). That fits a block cipher applied block by block. **Hypothesis: these files are encrypted**; a different compression codec is not ruled out.
+- An earlier search of the raw archive bytes for the colour and font names found nothing, so the two missing tables are not in these regions in plain form.
+
+**Lead:** three unread regions sit in the same part of the archive as the style sheet (`0x1C33F000`) and the converter store (`0x1C330000`): `0x1C311800` (50,992 bytes), `0x1C3360F0` (30,892 bytes) and `0x1C358AD0` (5,656 bytes). The colour table (`main_colortable`) and the font alias table are expected in that neighbourhood. That they are among these three is a **hypothesis**.
+
+**Conclusion:** stream carving is exhausted for `data.rpf`. Everything it can show has been read; the colour values and the font alias table are not in the readable 96%. Reading the rest means working out how these files are scrambled (and the same would open the table of contents). That has **not** been attempted; it is the owner's call.
+
+Correction to an earlier note: `tools/carve_rpf.py` "cannot see raw blocks" is only a small part of the story. Plain uncompressed data makes up very little of the unread space.
+
 ### Failed experiments
 
 - Linear (row-major) decoding of any resource: wrong, all data is swizzled.
