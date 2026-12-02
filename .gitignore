@@ -21,3 +21,5 @@ __pycache__/
 /menu_rebuild/assets/
 /menu_rebuild/*.png
 /rpf_out/
+/menu_rebuild/*.svg
+/menu_rebuild/prompt_assets.js

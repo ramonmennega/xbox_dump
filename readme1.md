@@ -834,6 +834,19 @@ What is known about these regions:
 
 Correction to an earlier note: `tools/carve_rpf.py` "cannot see raw blocks" is only a small part of the story. Plain uncompressed data makes up very little of the unread space.
 
+### Prompt row set with the game's own font and icons (2 December)
+
+`tools/build_prompt_row.py` draws the bottom-right prompt row at 1920x1080 from the files: the glyph outlines and advance widths of `gfxfontlib_efigs` font 16 (`gta_art_deco_condensed_bold`, chosen with the font id as an argument), the `Button_33`/`32`/`30` icons from `input_icons`, the stage size of those movies and the 0.9 safe frame. Each input in the script is tagged FILE (read from the files), SHOT (measured from the reference screenshot because no file value is known) or ASSUMED (a layout rule chosen there, neither read nor measured: the icon is centred on the capital letters and its lower edge sits on the safe frame). It writes `menu_rebuild/prompt_row_font16.svg` / `.png` and `menu_rebuild/prompt_assets.js` (all 512 glyphs of the font, all 38 button icons, the layout values). The SVG, PNG and JS are extracted data and are not committed.
+
+`menu_rebuild/index.html` is now **draft 3**: it reads `prompt_assets.js` and sets the row itself in an SVG in 1920x1080 stage units, in the same 16:9 box as the video. So the labels use the game's letters, `?player=Name` and the X toggle (Off/On) still work, and `?menu` skips straight to the menu screen. No stand-in system font is used any more.
+
+Compared with the reference screenshot:
+
+- The row ends 96 px from the right edge (where the 0.9 safe frame puts it); the screenshot shows about 63 px (3.3%). Either the prompts use a different safe frame or margin, or the screenshot is not 1:1. **Open.**
+- The row is about 10% wider than in the screenshot (698 px against about 632 px), so the SHOT values for text size or gaps are a little large.
+- That font 16 is the font `$font16` means is still a **hypothesis**; the letters match the screenshot by eye.
+- `Screen Narration (On)` is built by replacing `Off` in the label; the "On" string has not been looked up in the text tables.
+
 ### Failed experiments
 
 - Linear (row-major) decoding of any resource: wrong, all data is swizzled.
