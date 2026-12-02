@@ -18,3 +18,5 @@
 __pycache__/
 /movies_out/
 *.bk2
+/menu_rebuild/assets/
+/menu_rebuild/*.png

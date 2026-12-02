@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Main menu rebuild (draft 1)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /* Draft 1. Everything marked GUESS is not taken from the game. */
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  #stage { position: fixed; inset: 0; background: #6e6e6e; /* GUESS: grey value */
+           font-family: "Segoe UI", Arial, sans-serif; color: #fff; }
+  video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #6e6e6e; }
+  #menu { position: absolute; inset: 0; opacity: 0; transition: opacity .6s; }
+  #menu.on { opacity: 1; }
+  #prompts { position: absolute; right: 4vw; bottom: 5vh; display: flex; gap: 3vw; align-items: center;
+             font-size: 2.2vh; letter-spacing: .04em; text-transform: uppercase; }
+  .prompt { display: flex; align-items: center; gap: .9vh; }
+  .btn { width: 4.2vh; height: 4.2vh; display: grid; place-items: center; color: #222; font-weight: 700;
+         /* assets/circle.png is the circle mask from ttdb_graphics record 683, scaled down */
+         background: url("assets/circle.png") center/contain no-repeat; }
+  #note { position: absolute; left: 2vw; top: 2vh; font-size: 1.6vh; opacity: .7; max-width: 60vw; }
+  #skip { position: absolute; left: 2vw; bottom: 3vh; font-size: 1.6vh; opacity: .6; cursor: pointer; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <video id="intro" src="../movies_out/menu/menu_intro_movie_177.mp4" playsinline></video>
+  <div id="menu">
+    <div id="prompts">
+      <div class="prompt"><span class="btn">A</span><span id="player">Player</span></div> <!-- GUESS: button letter -->
+      <div class="prompt"><span class="btn">Y</span><span>Account Picker</span></div>   <!-- GUESS: label text -->
+    </div>
+  </div>
+  <div id="note"></div>
+  <div id="skip">Click or press Enter to skip the intro</div>
+</div>
+<script>
+  // Plays the converted intro (movie 177), then fades in the menu screen.
+  const intro = document.getElementById("intro"), menu = document.getElementById("menu");
+  const note = document.getElementById("note"), skip = document.getElementById("skip");
+  const name = new URLSearchParams(location.search).get("player");
+  if (name) document.getElementById("player").textContent = name;
+  function showMenu() { intro.pause(); intro.style.display = "none"; skip.style.display = "none"; menu.classList.add("on"); }
+  intro.addEventListener("ended", showMenu);
+  intro.addEventListener("error", () => {
+    note.textContent = "Intro video not found. Convert movie 177 to movies_out/menu/menu_intro_movie_177.mp4 with RAD Video Tools.";
+    showMenu();
+  });
+  addEventListener("click", () => intro.paused && !menu.classList.contains("on") ? intro.play() : showMenu());
+  addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") showMenu(); });
+  intro.play().catch(() => { note.textContent = "Click to start the intro."; });
+</script>
+</body>
+</html>

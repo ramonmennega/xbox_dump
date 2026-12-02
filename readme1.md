@@ -563,6 +563,8 @@ That matches video, not textures, and the videos are readable:
 - Owner's answer (2 December): video 177 contains the six stars and the animations but **stops before the menu appears**. So the grey menu with the two button prompts is a separate asset: another video, or UI drawn by the game. Which one is open.
 - Owner's check (2 December): videos 178 to 182 were watched and are **not menu related**. The neighbour hypothesis is rejected.
 - Lead for the two button prompts (2 December, **hypothesis**): all 137 verified previews of `ttdb_graphics` were looked through. It holds the font atlases plus a set of plain BC4 shape masks: circles (#360, #444 soft-edged, #683) and rounded pills (#297, #638, #840 soft-edged). Those are the kind of shapes a game draws button prompts from, with a letter from a font on top. Font atlas #152 contains a star glyph and doubled letters (X X, Y Y, A A), and atlases #321 and #513 contain arrow glyphs. No ready-made Xbox button icons were found in `ttdb_graphics`, `ttdb_ui` or `platform.ttpf`. Collected in `span_previews/menu_candidates/prompt_parts.png`.
+- Owner's description of the final screen (2 December): the game appears to draw the prompts itself. Bottom right: a Y prompt that the owner believes is the account picker, and a second prompt showing the player name (default "Player"). This is from memory, not a screenshot.
+- `menu_rebuild/index.html` (draft 1): a browser page that plays the converted intro (`movies_out/menu/menu_intro_movie_177.mp4`, once it exists) and then fades to a grey screen with the two prompts bottom right. Only the circle shape comes from the game (`ttdb_graphics` record 683). The grey value, the label wording, the second button's letter, the font, sizes and positions are **guesses** to be corrected against the real screen. `?player=Name` in the address sets the player name.
 - Own Bink 2 to MP4 converter (2 December): not achieved. The only open decoder found, NihAV, is documented by its author as handling Bink 2 revisions `f` to `j`, and its demuxer accepts up to `k`; these files are revision `n`. Its source was downloaded into the sandbox, but building a patched copy was not possible there, and there is no public description of revision `n` to write a decoder from. Conversion therefore goes through RAD Video Tools ("Convert a file") on the owner's PC.
 - Playback check (2 December): stock FFmpeg and VLC do not decode Bink 2 video (FFmpeg reports "Bink 2 video is not implemented"); only unmerged patches for older revisions exist, and these files are revision `n`. So the videos have to be watched with the official Bink player on Windows, installed by the owner. Until that is done, identifying the intro clips is blocked.
 
@@ -825,6 +827,7 @@ Use these labels throughout future reports:
 | `names/known_names.txt`             | Texture names recovered so far |
 | `tools/carve_bink.py`, `movies_index.csv` | Bink 2 video index and extraction from `movies.rpf` |
 | `movies_out/`                       | Extracted `.bk2` videos (not in git) |
+| `menu_rebuild/`                     | Main-menu reconstruction page (draft); `assets/` holds game-derived images and is not in git |
 | `resource_spans/`, `resource_spans_ui/` | Full-span resource binaries and `span_index.csv` |
 | `span_previews/`, `span_previews_ui/` | Detiled mip 0 previews and `preview_index.csv` |
 
