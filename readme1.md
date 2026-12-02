@@ -942,6 +942,16 @@ Field order equals the screen files' LayoutParams: margins, maxWidth, maxHeight,
 - **Not decoded yet:** the record layout. Records differ in length; besides the hashes they hold small integers (e.g. 10 before each volume entry, 3 or 0 after the subheader) and other 32-bit values that are not text labels (probably setting ids and value lists). Which subheader belongs to which tab, and each entry's control type, follow from that layout. A first, heuristic grouping is in `rpf_out/settings_sequence_draft.txt`; its subheaders are partly wrong.
 - To reproduce: `python tools/carve_rpf.py carve <dump>/data.rpf <dir>` (26,488 files), then the two tools above.
 
+**How the settings are stored — decoded (2 December, late; with the owner's approval a disassembler, capstone, was installed in the Linux shell):**
+
+- Every setting is a **C++ object of its own generated class**. Its values sit in `.data` (`0x06C561D8` - `0x06C58F84`, 364 objects) as a **sparse property bag**: only the properties that are set are stored, which is why the "records" have different lengths.
+- Each class has a 32-byte **vtable** in `.rdata` (`0x06553D20` ...). Its second entry is a generated **accessor**: given a property id in `edx` it returns the address of that property (`cmp dword ptr [rip+slot], edx; jne; lea rax, [rip+field]; ret`, one block per property). Example `0x141408DA0` for "SFX".
+- The slots hold **property ids** assigned at start-up from a counter (`0x14ABCE170`) by a static initializer (`0x145C372DD` ...: base+1 -> slot `...5378`, base+2 -> `...537C`, base+4 -> `...5374`, base+0xA -> `...5348`, base+0xB -> `...534C`, ...). No property names are stored, only type descriptors.
+- Property meanings (from the values, **strong candidates**): `5348` label, `534C` description, `5374` subheader, `537C` setting id (unique), `4AC4` number of slider steps (10, 20, 5), `53A0` small integer, probably the default value, `4ABC` 2/3, `5380` a grouping hash (same for Audio and Screen Narration; not the tab). Others (`5378`, `BBA0`, `4AC0`, `5408`, ...) are **unknown**.
+- The objects are listed **in display order** as runs of vtable pointers inside a compiled data blob in `.data` (`0x06C30EC8` - `0x06C37B60`). Each run is one list; it is preceded by a block header with a hash and a size and pointers to other blocks. 35 lists, e.g. Audio (15 items: Volume, Narration, Setup), camera (19 + 3 + 7), Control Scheme (2), sensitivity (11 controller, 11 mouse), Inverted Controls (6), Vibration (1), assists (6), Accessibility (25), Controller Features (7), HUD (7 + 5 + 37 + 3 + 7), Display (26), Autosave/Units/Language (12), HDR (25), and account lists whose labels are in other text tables.
+- `tools/settings_decode.py <exe> <SETTINGS table> [english_main_table.csv] [out.json]` does all of this (19 s) and writes `rpf_out/settings_menu.json` (not in git).
+- **Open:** how lists are grouped into the six tabs (Controller, Gameplay, Display, UI, Audio, Account): the block headers and their pointers are not decoded yet. Also open: control type per item, value ranges, option lists.
+
 
 ### Failed experiments
 
