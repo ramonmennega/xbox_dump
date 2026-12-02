@@ -48,7 +48,7 @@ def load_names():
 # member type -> (size in bytes, kind)
 TYPES = {
     0x01: (1, "bool"), 0x11: (1, "u8"), 0x13: (2, "u16"), 0x10: (4, "u32"),
-    0x14: (4, "color"), 0x21: (4, "float"), 0x4A: (4, "hash"),
+    0x14: (4, "u32"), 0x21: (4, "float"), 0x4A: (4, "hash"),
     0x60: (1, "enum"), 0x61: (2, "enum"), 0x62: (4, "enum"), 0x64: (4, "flags"), 0x65: (4, "flags"),
     0x30: (8, "vec2"), 0x34: (16, "vec4"), 0x24F: (8, "raw8"),
     0x07: (8, "pointer"), 0x52: (16, "array"), 0x5C: (16, "array"), 0x05: (0, "struct"),

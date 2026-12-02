@@ -690,6 +690,27 @@ Still to read:
 - [ ] The style `BUTTON_PROMPT_ICON_ENABLED` and how an input token becomes a button picture.
 - [ ] Raw-block support in the carver.
 
+### Search for the colour values and the font (2 December, night) — not found yet
+
+**New tool:** `tools/rpf_file.py` reads one complete `PSIN` file from an archive at a known offset, including a raw (uncompressed) last block; the true length comes from the section headers. Check: it reproduces the hand-rebuilt style sheet byte for byte (595,364 bytes). The general carver still lacks raw-block support.
+
+**Correction:** member type 0x14 in `PSIN` is a plain 32-bit integer, not a colour. In the style sheet dump it is printed in a colour-like form; those values (0, 1) are numbers. The style sheet contains **no RGBA values at all**: colours are only ever referenced by name.
+
+What was looked for: the definition of the colours used by the prompt text (`COLOR_TEXT_LIGHT_EMPHASIS_XHIGH`, `COLOR_EFFECT_OUTLINE`) and the object behind the hashed reference `#E15D6DEF` in the text block.
+
+| Where | How | Result |
+| --- | --- | --- |
+| `PSIN` at `0x1C330000` (67,348 bytes, 26 structs) | schema and blocks read | Holds 96 named tables that map a small integer to a hash, e.g. `COLOR_TEXT_LIGHT_EMPHASIS_XHIGH` -> {2: `#B201E8E5`, 3: `#B5E3D8B2`}. So a colour name resolves to a **second-level hash per variant**, not to RGBA. Uses map types (0x71, 0x75, 0x50) that `tools/pso.py` does not decode yet |
+| `PSIN` at `0x1C2B9000` (492,648 bytes, 155 structs) | hits inspected | The hashes there are references in an unrelated 553-entry table; no RGBA |
+| every carved file of `data.rpf` (26,488) | search for the second-level hashes and for `#E15D6DEF` | only the three files above |
+| `data.rpf` and `common.rpf`, raw bytes | search for the same hashes and for the strings `COLOR_TEXT_LIGHT`, `colortable` | nothing |
+| the executable | search for the same hashes | nothing |
+| `textures.rpf`, `shaders.rpf`, `story000_restofworld.rpf`, `shared_minigame000_bvh4.rpf` | all zlib streams unpacked and searched | nothing |
+
+The executable contains the path `platform:/data/ui/loose/main_colortable`, so a colour table file exists; it has not been located. **Unknown:** where the RGBA values and the font are stored. Candidates not searched yet: `packs.rpf` (4.6 GB), `core_restofworld.rpf` (1.2 GB), `shared_minigame000.rpf` (0.8 GB), `story000.rpf` (19 GB), or a storage form the carver cannot see (the encrypted table of contents would tell).
+
+So the prompt's colour and font are **still not readable from the files**. What is readable so far: its text, its style name, its size-like value (84), and the names of its colour and outline.
+
 ### Failed experiments
 
 - Linear (row-major) decoding of any resource: wrong, all data is swizzled.
@@ -949,6 +970,7 @@ Use these labels throughout future reports:
 | `tools/rbf.py`, `rpf_out/data_ui/`  | RBF0 reader and the 1,260 decoded UI definition dumps |
 | `tools/text_tables.py`, `rpf_out/data_text/` | Text table reader; English main table and resolved UI labels |
 | `tools/pso.py`, `rpf_out/data_styles/` | PSIN reader; the decoded UI style sheet |
+| `tools/rpf_file.py`                 | Reads one complete PSIN file from an archive offset, raw tail included |
 | `resource_spans/`, `resource_spans_ui/` | Full-span resource binaries and `span_index.csv` |
 | `span_previews/`, `span_previews_ui/` | Detiled mip 0 previews and `preview_index.csv` |
 
