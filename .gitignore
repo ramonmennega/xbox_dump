@@ -1,2 +1,15 @@
 /target/
 *.log
+
+# Extracted game data stays local: only code and notes are committed.
+/resource_dumps/*
+!/resource_dumps/resource_index.csv
+/texture_previews/*
+!/texture_previews/texture_index.csv
+/texture_candidates/
+/bcpack_mode1_samples/*.bin
+/resource_spans/*
+!/resource_spans/span_index.csv
+/span_previews/
+/*.png
+*.bin

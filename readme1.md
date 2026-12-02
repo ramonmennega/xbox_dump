@@ -1,0 +1,675 @@
+# Xbox Game Asset Research & Reconstruction
+
+> Reverse engineering the game's asset container, extracting resources, identifying texture formats, and ultimately reconstructing the original game assets and main menu.
+
+**Project status:** Active research
+**Current phase:** Resource analysis and texture identification
+**Repository:** [ramonmennega/xbox_dump](https://github.com/ramonmennega/xbox_dump)
+
+---
+
+## 1. Project objectives
+
+The objective is to understand and reconstruct the game's original asset pipeline, starting with its proprietary container formats.
+
+The project aims to achieve the following:
+
+1. Understand the RDS5 container format.
+2. Understand the ETPF resource metadata format.
+3. Extract all referenced resources without corruption.
+4. Identify texture formats, dimensions, and memory layouts.
+5. Decode and preview the original textures correctly.
+6. Identify and extract other asset types, including models, materials, shaders, audio, and UI resources.
+7. Reconstruct the relationships between resources.
+8. Rebuild the game's original visual assets.
+9. Reconstruct the original main menu as accurately as possible.
+
+The long-term objective is not simply to extract individual files. It is to understand how the original game stores, references, and renders its assets.
+
+---
+
+# 2. Current technical environment
+
+The project currently uses:
+
+| Component    | Purpose                                                    |
+| ------------ | ---------------------------------------------------------- |
+| Rust         | Main reverse-engineering and extraction implementation     |
+| Python       | Binary inspection, analysis, texture decoding and previews |
+| Pillow       | Image processing and PNG generation                        |
+| PowerShell   | Windows development and execution environment              |
+| RDS5         | Container format being investigated                        |
+| ETPF         | Resource metadata format being investigated                |
+| BCPack       | One of the compression formats encountered                 |
+| Zlib         | Compression format encountered in RDS5 chunks              |
+| Git / GitHub | Source control and research documentation                  |
+
+### Main project files
+
+Known source files and tools include:
+
+- `src/rds5.rs`
+- `src/bcpack.rs`
+- `src/bin/resource_dump_probe.rs`
+
+The project also produces several research and extraction directories:
+
+- `resource_dumps/`
+- `texture_candidates/`
+- `texture_previews/`
+- `ttpf_reports/`
+
+The exact current repository directory structure should be verified against the GitHub repository.
+
+---
+
+# 3. Completed research
+
+## Milestone 1 — RDS5 container analysis
+
+\<details>
+\<summary>\<strong>Status: Completed — initial format understanding\</strong>\</summary>
+
+The investigated file:
+
+`ttdb_graphics.ttpf`
+
+The file uses an RDS5 container structure.
+
+### Confirmed header information
+
+| Property             |             Value |
+| -------------------- | ----------------: |
+| Magic                |            `RDS5` |
+| Header size          |            `0x10` |
+| Boundary entry size  |           8 bytes |
+| Entry/boundary count |              1550 |
+| Total chunks         |              1549 |
+| Payload chunks       |              1548 |
+| ETPF metadata offset |  12544 (`0x3100`) |
+| Virtual size         | 125,677,568 bytes |
+| Physical file size   |  34,411,776 bytes |
+
+### Boundary decoding
+
+The current implementation interprets each 64-bit boundary entry as follows:
+
+```rust
+physical = (raw & 0x03FF_FFFF) * 256;
+
+codec = ((raw >> 26) & 0x0F) as u8;
+
+virtual_offset =
+    ((raw >> 30) & 0x003F_FFFF) * 4096;
+
+padding = (raw >> 52) as u16;
+```
+
+### Chunk handling
+
+The first chunk contains the ETPF metadata rather than ordinary resource payload.
+
+The first payload chunk therefore maps to total chunk index 1.
+
+The implementation uses:
+
+```rust
+file.chunk(chunk_index + 1);
+
+file.read_payload_chunk(chunk_index);
+```
+
+### Compression distribution
+
+The investigated container contains:
+
+| Codec     | Chunk count |
+| --------- | ----------: |
+| Codec 0   |           1 |
+| Codec 1   |          18 |
+| Codec 3   |           1 |
+| Codec 5   |         100 |
+| Codec 7   |          27 |
+| Codec 8   |        1402 |
+| **Total** |    **1549** |
+
+The container therefore contains multiple compression types.
+
+**Important:** Not all compression formats have been fully identified or independently validated. Codec 8 is encountered frequently, while BCPack-related decoding still requires further verification.
+
+\</details>
+
+## Milestone 2 — ETPF metadata analysis
+
+\<details> \<summary>\<strong>Status: Completed — initial metadata mapping\</strong>\</summary>
+
+The metadata begins at physical offset:
+
+`0x3100`
+
+Its magic is:
+
+```text
+ETPF
+```
+
+### Header
+
+| Offset | Value            | Current interpretation       |
+| ------ | ---------------- | ---------------------------- |
+| `0x00` | ETPF             | Magic                        |
+| `0x08` | 912              | Record count                 |
+| `0x0C` | 17040 (`0x4290`) | Unknown section/offset field |
+
+### Record structure
+
+The current interpretation uses 16-byte records:
+
+```text
+Descriptor A : u32
+Descriptor B : u32
+ID           : u32
+TAIL         : u32
+```
+
+There are 912 records.
+
+### Resource-to-chunk mapping
+
+An important discovery:
+
+```text
+ID & 0xFFFF = page index
+
+virtual_offset = page_index * 4096
+```
+
+All 912 tested records mapped to the expected RDS5 payload chunk virtual offsets.
+
+**Result:**
+
+```text
+Records tested: 912
+Mapping mismatches: 0
+```
+
+The exact semantics of Descriptor A, Descriptor B, and TAIL remain unknown.
+
+\</details>
+
+## Milestone 3 — Resource extraction
+
+\<details>
+\<summary>\<strong>Status: Completed — 912 resources exported\</strong>\</summary>
+
+A Rust extraction probe was created:
+
+`src/bin/resource_dump_probe.rs`
+
+The tool exports decoded payload chunks referenced by the ETPF records.
+
+### Results
+
+```text
+Exported:    912
+Mismatches:  0
+Output:      resource_dumps
+```
+
+The export includes:
+
+- Individual binary resource files.
+- Resource IDs.
+- Descriptor A and B values.
+- Record indices.
+- Codec information.
+- Virtual offsets.
+- Resource sizes.
+- Local offsets.
+
+A CSV index is generated:
+
+`resource_dumps/resource_index.csv`
+
+Example filename:
+
+```text
+resource_081_000004D7.bin
+```
+
+**Important:** These are decoded resource payloads. They are not necessarily complete, standalone image or model files.
+
+\</details>
+
+## Milestone 4 — Resource classification
+
+\<details>
+\<summary>\<strong>Status: In progress — initial binary analysis completed\</strong>\</summary>
+
+Several resources have been inspected for:
+
+- File size.
+- Non-zero byte count.
+- First non-zero offset.
+- Unique byte values.
+- Repeated byte sequences.
+- Descriptor patterns.
+- Similarities between resources.
+
+### Selected resources
+
+| Entry | Resource ID |    Size | Descriptor A | Descriptor B |
+| ----- | ----------- | ------: | ------------ | ------------ |
+| 7     | `10600015`  |  12 KiB | `50FFC07F`   | `03200313`   |
+| 15    | `0000004B`  |   4 KiB | `700FC03F`   | `01200238`   |
+| 17    | `2100004D`  |  32 KiB | `900FC1FF`   | `02200311`   |
+| 43    | `20E00086`  |  28 KiB | `907FC03F`   | `02200239`   |
+| 78    | `000000D5`  |  64 KiB | `803FC0FF`   | `00A07E99`   |
+| 81    | `000004D7`  | 512 KiB | `00FFC3FF`   | `00200281`   |
+| 96    | `0000059A`  | 512 KiB | `00FFC3FF`   | `00200281`   |
+| 109   | `0000062E`  | 512 KiB | `00FFC3FF`   | `00200281`   |
+
+### Interesting discovery
+
+Entries 81, 96, and 109 share:
+
+- Identical resource sizes.
+- Identical Descriptor A values.
+- Identical Descriptor B values.
+- Identical first 32 bytes.
+- Different contents beyond their shared initial data.
+
+This suggests that these resources may belong to the same resource type or follow the same storage layout.
+
+The actual meaning of their descriptors has not yet been established.
+
+\</details>
+
+---
+
+# 4. Texture format investigation
+
+## Milestone 5 — Initial texture decoding
+
+\<details>
+\<summary>\<strong>Status: In progress — promising BC4 results\</strong>\</summary>
+
+Several resources were tested against possible texture formats, including:
+
+- R8G8B8A8_UNORM
+- BC1_UNORM
+- BC4_UNORM
+- BC5_UNORM
+- BC7_UNORM
+
+These are currently candidate interpretations, not a fully validated classification.
+
+### Entries 81, 96 and 109
+
+All three resources are exactly:
+
+```text
+524288 bytes
+```
+
+This size matches a 1024×1024 BC4 texture:
+
+```text
+1024 × 1024 / 16 × 8 = 524288 bytes
+```
+
+BC4 stores one compressed channel using 8 bytes per 4×4 block.
+
+A Python BC4 decoder was implemented and used to produce:
+
+```text
+texture_previews/
+├── resource_081_000004D7_bc4.png
+├── resource_096_0000059A_bc4.png
+└── resource_109_0000062E_bc4.png
+```
+
+### Observed result
+
+All three decoded images are grayscale textures.
+
+They are visually different from one another.
+
+This makes BC4_UNORM a strong candidate, but it is not yet confirmed against the original Xbox texture format and memory layout.
+
+### Texture statistics
+
+| Property      |  Entry 81 |  Entry 96 | Entry 109 |
+| ------------- | --------: | --------: | --------: |
+| Dimensions    | 1024×1024 | 1024×1024 | 1024×1024 |
+| Minimum       |         0 |         0 |         0 |
+| Maximum       |       255 |       255 |       166 |
+| Mean          |     42.44 |     21.09 |     20.01 |
+| Median        |         0 |         0 |         0 |
+| Unique values |       256 |       255 |       167 |
+| Black pixels  |    70.71% |    79.45% |    78.56% |
+
+### Repeated block discovery
+
+The first 8 bytes of these resources are:
+
+```text
+FF 00 49 92 24 49 92 24
+```
+
+This exact block appears repeatedly throughout the resources.
+
+For Entry 81, several large regions consist entirely of this repeated block.
+
+Under the current BC4 interpretation, this represents a repeated grayscale block pattern.
+
+The repeated regions also align with 4×4 texture block rows under the 1024×1024 assumption.
+
+This is useful evidence for a block-compressed texture interpretation.
+
+### Unknown texture semantics
+
+Possible uses include:
+
+- Material masks.
+- Ambient occlusion.
+- Height maps.
+- Roughness maps.
+- Other single-channel material data.
+
+The actual semantic purpose is unknown.
+
+\</details>
+
+---
+
+# 5. Current findings and open questions
+
+The following points are established or still under investigation.
+
+| Question                                             | Status                        |
+| ---------------------------------------------------- | ----------------------------- |
+| Is the file an RDS5 container?                       | Confirmed                     |
+| Is the first chunk ETPF metadata?                    | Confirmed                     |
+| Are there 912 ETPF records?                          | Confirmed                     |
+| Do all 912 records map to payload chunks?            | Confirmed in current tests    |
+| Can all 912 referenced resources be exported?        | Confirmed in current tests    |
+| Are entries 81, 96 and 109 grayscale after decoding? | Confirmed                     |
+| Is BC4_UNORM the correct texture format?             | Strong candidate, unconfirmed |
+| Are all resource dimensions known?                   | No                            |
+| Are Descriptor A and B understood?                   | No                            |
+| Is the complete BCPack implementation validated?     | No                            |
+| Are model and material formats identified?           | No                            |
+| Are UI assets identified?                            | No                            |
+| Can the original main menu be reconstructed?         | Not yet                       |
+
+---
+
+# 6. Remaining milestones
+
+The following roadmap defines the remaining work.
+
+## Milestone 6 — Complete texture format identification
+
+**Status: Next priority**
+
+Goals:
+
+- [ ] Verify BC4 decoding against a known-good reference.
+- [ ] Investigate Xbox-specific texture tiling and swizzling.
+- [ ] Determine whether the texture data is linear or tiled.
+- [ ] Identify actual width and height values.
+- [ ] Investigate mipmap storage.
+- [ ] Determine whether resources contain multiple texture surfaces.
+- [ ] Test BC1, BC3, BC4, BC5, BC6H and BC7 where appropriate.
+- [ ] Build a reliable automated texture detector.
+- [ ] Generate previews for all identified textures.
+
+**Deliverable:** A reliable texture extraction and preview pipeline.
+
+## Milestone 7 — Understand resource descriptors
+
+**Status: Pending**
+
+Goals:
+
+- [ ] Analyse Descriptor A across all 912 records.
+- [ ] Analyse Descriptor B across all 912 records.
+- [ ] Analyse TAIL values.
+- [ ] Group resources by descriptor patterns.
+- [ ] Correlate descriptor values with resource sizes.
+- [ ] Identify possible dimensions, formats, flags, and resource types.
+- [ ] Determine whether descriptors encode texture or other asset metadata.
+
+**Deliverable:** Documented ETPF descriptor structure and resource classification rules.
+
+## Milestone 8 — Complete resource classification
+
+**Status: Pending**
+
+Goals:
+
+- [ ] Scan every exported resource.
+- [ ] Identify texture resources.
+- [ ] Identify model and geometry resources.
+- [ ] Identify material definitions.
+- [ ] Identify shader and rendering data.
+- [ ] Identify UI textures, icons, fonts, and interface elements.
+- [ ] Identify audio resources.
+- [ ] Identify animation and skeleton data.
+- [ ] Identify lookup tables and other metadata.
+- [ ] Build a searchable resource catalogue.
+
+**Deliverable:** A resource database with identified types, properties, and preview links.
+
+## Milestone 9 — Model and geometry extraction
+
+**Status: Pending**
+
+Goals:
+
+- [ ] Find geometry-related resources.
+- [ ] Identify vertex buffer layouts.
+- [ ] Identify index buffer layouts.
+- [ ] Determine vertex attribute formats.
+- [ ] Identify coordinate systems and transformations.
+- [ ] Identify mesh boundaries and submeshes.
+- [ ] Reconstruct mesh geometry.
+- [ ] Export test models to OBJ or glTF.
+- [ ] Validate model appearance in Blender.
+
+**Deliverable:** A working model extraction pipeline.
+
+## Milestone 10 — Materials and shaders
+
+**Status: Pending**
+
+Goals:
+
+- [ ] Identify material definitions.
+- [ ] Determine texture-to-material relationships.
+- [ ] Identify shader references.
+- [ ] Understand material parameters.
+- [ ] Determine normal, roughness, metallic, and mask channel usage.
+- [ ] Reconstruct materials in Blender or a custom renderer.
+- [ ] Validate reconstructed materials against original game visuals.
+
+**Deliverable:** Reconstructed materials and texture assignments.
+
+## Milestone 11 — UI and main menu asset discovery
+
+**Status: Pending — major project milestone**
+
+The objective is to identify the resources responsible for the original game interface.
+
+Goals:
+
+- [ ] Locate UI-related texture resources.
+- [ ] Locate icons and menu graphics.
+- [ ] Locate fonts and text rendering resources.
+- [ ] Identify menu backgrounds.
+- [ ] Identify buttons and interface states.
+- [ ] Identify menu layout or configuration data.
+- [ ] Identify animations and transitions.
+- [ ] Identify relevant shaders and effects.
+- [ ] Map resources to visible menu elements.
+
+**Deliverable:** A complete inventory of the original main menu's visual resources.
+
+## Milestone 12 — Main menu reconstruction
+
+**Status: Pending**
+
+Goals:
+
+- [ ] Reconstruct the original menu background.
+- [ ] Reconstruct buttons and navigation elements.
+- [ ] Reconstruct typography.
+- [ ] Reconstruct icons and graphics.
+- [ ] Reproduce positioning, scaling, and alignment.
+- [ ] Recreate visual effects.
+- [ ] Recreate transitions and animations where possible.
+- [ ] Match original colours, lighting, and rendering.
+- [ ] Compare the reconstruction against original screenshots.
+
+**Deliverable:** A visually accurate reconstruction of the original main menu.
+
+## Milestone 13 — Complete asset reconstruction toolkit
+
+**Status: Pending**
+
+Goals:
+
+- [ ] Consolidate the Rust extraction tools.
+- [ ] Implement reliable decoders for identified formats.
+- [ ] Add automated resource detection.
+- [ ] Add batch texture conversion.
+- [ ] Add model export.
+- [ ] Add metadata inspection.
+- [ ] Add resource relationship analysis.
+- [ ] Add useful error reporting and validation.
+- [ ] Document supported and unsupported formats.
+- [ ] Create reproducible extraction reports.
+
+**Deliverable:** A reusable Xbox game asset research and reconstruction toolkit.
+
+---
+
+# 7. Recommended development priorities
+
+The order of work matters. We should avoid attempting to reconstruct models or menus before understanding how the underlying resources are stored.
+
+Recommended priority:
+
+| Priority | Task                         | Reason                                             |
+| -------- | ---------------------------- | -------------------------------------------------- |
+| 1        | Verify texture decoding      | Establish a trustworthy visual extraction pipeline |
+| 2        | Decode descriptors           | Understand resource types and properties           |
+| 3        | Classify all resources       | Find important assets efficiently                  |
+| 4        | Extract UI assets            | Directly supports the main menu goal               |
+| 5        | Extract models and materials | Supports complete scene reconstruction             |
+| 6        | Reconstruct the main menu    | Combines the discovered assets                     |
+| 7        | Complete the toolkit         | Makes the research reproducible                    |
+
+---
+
+# 8. Research rules
+
+To keep the reverse-engineering process reliable, follow these rules:
+
+1. Never label an unknown format as confirmed based on file size alone.
+2. Keep confirmed facts separate from hypotheses.
+3. Preserve original extracted binary files.
+4. Never modify the original game dump during analysis.
+5. Record the exact resource ID and record index for every finding.
+6. Keep decoding scripts reproducible.
+7. Verify decoded images visually and statistically.
+8. Validate compression and texture formats against independent evidence.
+9. Record failed experiments as well as successful ones.
+10. Do not discard unknown resources just because they cannot currently be decoded.
+
+### Evidence levels
+
+Use these labels throughout future reports:
+
+- **Confirmed:** Supported by direct structural evidence or repeatable validation.
+- **Strong candidate:** Multiple observations support the interpretation, but independent verification is missing.
+- **Hypothesis:** Plausible explanation requiring further testing.
+- **Unknown:** Not yet understood.
+
+---
+
+# 9. Important files and outputs
+
+| File / Directory                    | Purpose                        |
+| ----------------------------------- | ------------------------------ |
+| `src/rds5.rs`                       | RDS5 parser                    |
+| `src/bcpack.rs`                     | BCPack-related decoding        |
+| `src/bin/resource_dump_probe.rs`    | Resource extraction probe      |
+| `resource_dumps/resource_index.csv` | Resource catalogue             |
+| `resource_dumps/`                   | Exported resource binaries     |
+| `texture_candidates/`               | Candidate texture resources    |
+| `texture_previews/`                 | Decoded image previews         |
+| `ttpf_reports/`                     | Container and metadata reports |
+
+The exact paths should be updated if the project structure changes.
+
+---
+
+# 10. Current project checkpoint
+
+**Last documented checkpoint: 2 December 2026**
+
+We have successfully:
+
+- Analysed the RDS5 container structure.
+- Located and interpreted the ETPF metadata header.
+- Parsed 912 resource records.
+- Mapped all 912 records to payload chunks without mismatches.
+- Exported all 912 referenced resources.
+- Generated a resource index.
+- Investigated multiple resource types.
+- Identified three 512 KiB resources that decode into different grayscale 1024×1024 images using the current BC4 decoder.
+- Identified repeated compressed blocks and row-aligned patterns in one of those resources.
+
+**Current next task:**
+
+Validate the BC4 interpretation and investigate texture memory layout before expanding the texture decoder to the complete resource collection.
+
+---
+
+# 11. Final objective
+
+The ultimate goal is to go from this:
+
+```text
+Original game container
+        |
+        v
+RDS5 parser
+        |
+        v
+ETPF metadata parser
+        |
+        v
+Resource extraction
+        |
+        v
+Resource classification
+        |
+        v
+Texture / model / material decoding
+        |
+        v
+Asset relationship reconstruction
+        |
+        v
+Original game asset reconstruction
+        |
+        v
+Main menu reconstruction
+```
+
+The project is successful when we can reliably extract, identify, decode, and reconstruct the assets needed to reproduce the original game's visual presentation, including its main menu.
+
+**The immediate focus is understanding the remaining binary formats and building a verified extraction pipeline.**
