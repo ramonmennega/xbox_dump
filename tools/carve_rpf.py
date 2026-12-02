@@ -1,8 +1,8 @@
 """Carves the readable files out of an RPF9 archive without its table of contents.
 
 Observed (common.rpf): the table of contents after the 0x40-byte header is
-encrypted, but file data is stored as plain zlib streams, one stream per
-64 KiB of file. This tool finds the streams, joins consecutive ones into
+encrypted, but file data is stored as plain zlib streams: either one stream
+per 64 KiB of file, or one stream for the whole file. This tool finds the streams, joins consecutive ones into
 files and writes them out. File names are not recoverable this way.
 Data that is stored some other way (raw, or another codec) is not found.
 
@@ -11,45 +11,40 @@ Data that is stored some other way (raw, or another codec) is not found.
   python tools/carve_rpf.py grep  <archive.rpf> <text> [...] -> files containing text
 """
 import csv
+import mmap
 import os
 import re
 import sys
 import zlib
 
 BLOCK = 65536
+MAX_FILE = 1 << 30  # give up on a stream that unpacks to more than this
 HEAD = re.compile(rb"\x78[\x01\x5e\x9c\xda]")
 
 
 def streams(path):
     """Yields (offset, stored_bytes, data) for every complete zlib stream."""
-    size = os.path.getsize(path)
-    with open(path, "rb") as f:
-        base, buf = 0, b""
-        pos = 0  # absolute offset up to which data is already consumed
-        while True:
-            chunk = f.read(32 << 20)
-            buf += chunk
-            last = not chunk
-            limit = len(buf) if last else len(buf) - (1 << 20)
-            for m in HEAD.finditer(buf):
-                o = m.start()
-                if o >= limit:
-                    break
-                if base + o < pos:
-                    continue
-                z = zlib.decompressobj()
-                try:
-                    out = z.decompress(buf[o:o + (1 << 20)], 4 * BLOCK)
-                except zlib.error:
-                    continue
-                if z.eof and len(out) >= 16:
-                    used = min(len(buf) - o, 1 << 20) - len(z.unused_data)
-                    pos = base + o + used
-                    yield base + o, used, out
-            if last:
-                break
-            keep = max(limit, pos - base)
-            base, buf = base + keep, buf[keep:]
+    with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
+        size, pos = len(m), 0
+        for hit in HEAD.finditer(m):
+            o = hit.start()
+            if o < pos:
+                continue
+            z = zlib.decompressobj()
+            parts, at, total = [], o, 0
+            try:
+                while not z.eof and at < size and total <= MAX_FILE:
+                    piece = m[at:at + (1 << 20)]
+                    out = z.decompress(piece)
+                    at += len(piece)
+                    total += len(out)
+                    parts.append(out)
+            except zlib.error:
+                continue
+            if z.eof and total >= 16:
+                used = at - o - len(z.unused_data)
+                pos = o + used
+                yield o, used, b"".join(parts)
 
 
 def files(path):

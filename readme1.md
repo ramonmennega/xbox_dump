@@ -619,12 +619,38 @@ The screens are declarative and detailed: element trees with layout in a 3840x21
 - **Account Picker — confirmed source.** `SCRN_SettingsMenu` (carved file 18181) has a `uiScreenHotkeyBehavior` named `openAccountPicker` with `HintText = DISP_ACCOUNT_PICKER` and `Message = uiInputMessageToAccountPicker`; its `Enabled` and `HintVisible` are bound to `settings_menu.DataProvider.AccountPickerEnabled`. It is the only screen with that hint, so the screenshot shows the settings host screen, reached from the boot flow.
 - **Screen Narration (Off)** and **Player**: no hotkey with those labels exists in any decoded screen. The narration text exists in a text table (`Press ~1~ to enable screen narration. Screen Narration (Off)`), so these two prompts are added somewhere else (another data file or code). **Unknown.**
 
-Not read yet, and needed before anything can be drawn without guessing:
+### Text tables decoded, carver fixed, style sheet located (2 December, evening)
 
-- [ ] The text tables (`0DRP` files): label key to visible text, e.g. `DISP_ACCOUNT_PICKER`.
-- [ ] Where the named styles and colours are defined (font, size, colour values). Probably in the `PSIN` or `0DRP` files.
+**Carver correction.** `tools/carve_rpf.py` first only accepted zlib streams that unpack to at most 256 KiB, which silently skipped every file stored as one large stream. Fixed: streams of any size are read. `data.rpf` now carves to **26,488 files, 1.4 GiB** (was 25,988 files, 668 MiB). The file numbers shifted, so carved files are from now on identified by their **offset in the archive**, and `rpf_out/data_ui/` was regenerated with offset-based names (e.g. `001207B000_UIScreen_SCRN_SettingsMenu.txt`). Earlier mentions of "carved file 17229 / 18181" in this file refer to the old numbering.
+
+By signature now: 15,768 `0DRP`, 7,158 unrecognised, 2,281 `PSIN`, 1,263 `RBF0`.
+
+**Text tables — confirmed.** `tools/text_tables.py` reads them; the layout is described at the top of that file (region records, a swiss-table style hash table, a per-string record array, and string chunks). Key = Jenkins one-at-a-time hash of the **lower-case** label.
+
+- 14,440 tables, 4.13 million entries. Thirteen of them have exactly 36,888 entries each: the main table in 13 languages. The English one is at archive offset `0x19BE010`.
+- Check: `DISP_ACCOUNT_PICKER`, `IB_SELECT`, `IB_BACK`, `IB_EXIT` and `UI_NARRATION_CHECKED` resolve to matching text in all 13 languages ("Account Picker", "Seletor de conta", "Kontoauswahl", ...).
+- A first version that numbered strings by counting NUL bytes gave wrong text for some keys; the record array is the correct route. Recorded here as a failed attempt.
+- Output (not in git): `rpf_out/data_text/english_main_table.csv` (36,888 key/text pairs) and `rpf_out/data_text/ui_labels.csv` (5,082 labels used in the UI definitions, with text in all 13 languages).
+
+**The three prompts, from the files:**
+
+| Prompt in the screenshot | Text source | Where it is attached |
+| --- | --- | --- |
+| Account Picker | `DISP_ACCOUNT_PICKER` -> "Account Picker" (confirmed) | `SCRN_SettingsMenu`, hotkey `openAccountPicker` (confirmed) |
+| Screen Narration (Off) | English table key `85D37A2B` = "Screen Narration (Off)"; `3F3956B7` = "Screen Narration (On)". Label names for these keys unknown | not found in any screen definition |
+| Player | "Player" exists under six keys; which one is used is unknown | not found in any screen definition |
+
+The game stores "Account Picker" in mixed case; the screenshot shows capitals, so the upper-casing comes from a style.
+
+**Style sheet — located, not decoded.** The screens refer to 615 styles and 152 colours by name. The names themselves appear nowhere else, but their lower-case hashes do: the `PSIN` file at archive offset `0x1C33F000` (589,824 bytes) contains 691 of the 767 hashes. Two more `PSIN` files hold some: `0x1C330000` (58) and `0x1C2B9000` (36). So fonts, sizes and colour values are in `PSIN` files, which are not read yet.
+
+Still to read before anything can be drawn without guessing:
+
+- [ ] The `PSIN` format, starting with the style sheet at `0x1C33F000` (font, size, case, colour values per style).
 - [ ] Which button each input message maps to (Y for the account picker).
-- [ ] The boot flow block that leads from the intro video to this screen.
+- [ ] Where the narration and player prompts are attached.
+- [ ] The boot flow block that leads from the intro video to the settings host screen.
+- [ ] The full `data.rpf` carve is only in the sandbox; write it to `rpf_out/data/` if wanted (1.4 GiB, 26,488 files).
 
 ### Failed experiments
 
@@ -883,6 +909,7 @@ Use these labels throughout future reports:
 | `menu_rebuild/`                     | Main-menu reconstruction page (placeholder drafts); `assets/` holds game-derived images and is not in git |
 | `tools/carve_rpf.py`, `rpf_out/`    | Extraction of zlib-stored files from RPF9 archives (`rpf_out/` not in git) |
 | `tools/rbf.py`, `rpf_out/data_ui/`  | RBF0 reader and the 1,260 decoded UI definition dumps |
+| `tools/text_tables.py`, `rpf_out/data_text/` | Text table reader; English main table and resolved UI labels |
 | `resource_spans/`, `resource_spans_ui/` | Full-span resource binaries and `span_index.csv` |
 | `span_previews/`, `span_previews_ui/` | Detiled mip 0 previews and `preview_index.csv` |
 
