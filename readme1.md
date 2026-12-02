@@ -501,13 +501,33 @@ Results with BCPack enabled:
 The hash is the first 64 bits of **MurmurHash3_x64_128, seed 0, over the lowercase texture name** with no path and no extension. Evidence: 173 guessed names hit a 64-bit value in the tables (chance hits are effectively impossible), and the pictures match the names (`lock` is a padlock, `icon_exit` an exit arrow, `logo_bink` the Bink logo, `overpassmedium` a font atlas).
 
 - `tools/name_hashes.py` hashes names, tests candidate lists (`crack`) and writes `names.csv` next to each `span_index.csv` (`apply`).
-- `names/known_names.txt` holds the names found so far: 127 of 10,013 in `ttdb_ui`, 13 of 912 in `ttdb_graphics`, 33 in other stores.
+- `names/known_names.txt` holds the names found so far (first pass: 173; see the word-list run below for current counts).
 - UI names follow `<category>_<name>[_<state>]`. Categories seen: audio, contact, filter, heat, icon, inventory, logo, map, menu, mod, notification, payment, social, stat, sticker, trophy, vehicle, weapon. Normal maps elsewhere end in `_n` or `_nm`.
 - Across all 57 `.ttpf` stores there are 357,067 distinct hashes.
 
 What did not work: ten other 64-bit hashes (FNV-1/1a, Murmur64A, xxHash64, three CRC-64s, djb2, sdbm, 64-bit one-at-a-time); strings from the executable as names (only `test`, `temp` and `overpassmedium` hit); looking for hashes next to strings in the executable (91 hashes are hard-coded there, all as bare constants); the `.rpf` archives (no readable strings, no raw hashes).
 
 Coverage is now limited only by the word list: names have to be guessed.
+
+**Word-list run (2 December, later).** `tools/namecrack/` is a small Rust program that hashes every combination of up to three word lists (about 25 million names per second on two cores). Lists used: a hand-written UI vocabulary, tokens from the executable's strings, [dwyl/english-words](https://github.com/dwyl/english-words) `words_alpha.txt`, [google-10000-english](https://github.com/first20hours/google-10000-english), and object, vehicle, weapon, ped and string lists from [DurtyFree/gta-v-data-dumps](https://github.com/DurtyFree/gta-v-data-dumps). The lists themselves are not in this repository.
+
+```powershell
+cargo build --release --manifest-path tools\namecrack\Cargo.toml
+# targets.bin = all name hashes as little-endian u64; lists are one word per line
+tools\namecrack\target\release\namecrack targets.bin _ cats.txt words_alpha.txt states.txt >> hits.txt
+python tools\name_hashes.py crack hits.txt
+python tools\name_hashes.py apply
+```
+
+| Store | Named | Of |
+| --- | ---: | ---: |
+| `ttdb_ui` | 479 | 10,013 |
+| `ttdb_graphics` | 24 | 912 |
+| all other stores together | 174 | about 346,000 |
+
+Where the UI names landed: small icons are well covered (161 of 974 128x128 BC7, 135 of 390 64x64 BC3). The four biggest families are almost untouched: 2,706 BC1 512x512, 1,828 BC7 sRGB 256x256, 1,105 BC7 512x256 and 578 BC1 512x1024 have 6 names between them, so their naming scheme is still unknown. Numbered names (`word_word_000`) and GTA V vehicle, weapon and ped names added almost nothing.
+
+The named UI textures are in-game phone and HUD assets (apps, contacts, map filters, payment, vehicle controls). No name containing `frontend`, `pause`, `landing`, `title` or `loading` has hit, so either the main menu uses differently named textures or its assets live outside `ttdb_ui` (for example in the `.rpf` archives or `movies.rpf`). `credits_vi_logo` is the only logo-type name found.
 
 ### Failed experiments
 
