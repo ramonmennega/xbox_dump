@@ -1,0 +1,2 @@
+record,descriptor_a,descriptor_b,id,tail,format,dxgi,width,height,depth_or_slices,dimension,mode,packed_mips,non_tail_mips,page,stream_meta,span_bytes,linear_chain_bytes,chunks,codecs,undecoded_bytes,complete,file,name_hash
+0,007FC3FF,00200311,00000001,00000000,BC7,98,1024,512,1,1,0,0,1,1,0,524288,524288,1,8,0,yes,record_00000_BC7_1024x512.bin,A55E8BE9366FB118

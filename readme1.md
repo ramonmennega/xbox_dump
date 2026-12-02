@@ -543,6 +543,24 @@ Shortlist (`shortlist.png`), **hypothesis** only:
 
 Not yet looked at: the 827 portrait textures (512x1024 and taller) and everything below 1024 px.
 
+### The main menu is video: `movies.rpf` (2 December)
+
+Description of the real menu (from the owner): an animation or series of animations that opens on six stars over a grey background, runs through the animations and ends on a menu with a grey background and two Xbox button prompts.
+
+That matches video, not textures, and the videos are readable:
+
+- **Confirmed:** `movies.rpf` (8.2 GiB) stores its contents as plain Bink 2 files (`KB2n`, a few `KB2j`), each starting on a 4096-byte boundary. No decompression or decryption is involved. A scan finds **515 videos, 8.22 GiB, 3.94 hours**, which is the whole archive.
+- `tools/carve_bink.py` lists them (`movies_index.csv`: offset, size, resolution, frames, fps, seconds) and copies selected ones out as `.bk2`.
+- Resolutions: 246 at 1280x720, 130 at 1920x1080, 67 at 720x1280 (portrait), 23 at 512x512, 19 at 1024x1024, 14 at 2560x1440, plus a few wide strips.
+- The 14 videos at 2560x1440 (the highest resolution, 4 to 73 seconds, indexes 0, 1, 2, 5, 6, 11, 12, 13, 14, 17, 18, 19, 22, 23) are copied to `movies_out/` as the first guess for the intro sequence. **Hypothesis:** nothing in the data marks them as the intro.
+- The videos have not been watched. The ffmpeg available here decodes Bink 1 only, so Bink 2 playback needs a Bink player on Windows (RAD Video Tools).
+- The archive has no readable file names, so which video is which is unknown.
+
+Also checked:
+
+- `platform.ttpf` holds a single 1024x512 texture: an illustration of an Xbox controller. No button glyphs.
+- A targeted name search for star, wanted-level and controller-button texture names (about 100 words in two- and three-word combinations, with and without the UI vocabulary) found no new names.
+
 ### Failed experiments
 
 - Linear (row-major) decoding of any resource: wrong, all data is swizzled.
@@ -583,7 +601,7 @@ The following points are established or still under investigation.
 | Is the complete BCPack implementation validated?     | Using bcpack-rs: BC3/4/5/7 exact per its docs, BC1 fitted |
 | Are model and material formats identified?           | No                            |
 | Are UI assets identified?                            | 10,000 of 10,013 `ttdb_ui` textures previewed; only hashes known, menu assets not yet singled out |
-| Can the original main menu be reconstructed?         | Not yet                       |
+| Can the original main menu be reconstructed?         | Not yet; it is video-based and the videos are now extractable |
 
 ---
 
@@ -795,6 +813,8 @@ Use these labels throughout future reports:
 | `ttpf_reports/`                     | Container and metadata reports |
 | `tools/`                            | Python span export, detiling, preview and name-hash tools |
 | `names/known_names.txt`             | Texture names recovered so far |
+| `tools/carve_bink.py`, `movies_index.csv` | Bink 2 video index and extraction from `movies.rpf` |
+| `movies_out/`                       | Extracted `.bk2` videos (not in git) |
 | `resource_spans/`, `resource_spans_ui/` | Full-span resource binaries and `span_index.csv` |
 | `span_previews/`, `span_previews_ui/` | Detiled mip 0 previews and `preview_index.csv` |
 
@@ -825,7 +845,7 @@ Later on 2 December (see the Milestone 6 update):
 
 **Current next task:**
 
-All 10,013 `ttdb_ui` textures are exported and 10,000 are previewed. The name hash is cracked and 127 UI textures are named. Next: grow the name list to find the main-menu assets, then port the layout into the Rust code.
+All 10,013 `ttdb_ui` textures are exported and 10,000 are previewed. The main menu turned out to be video. 515 Bink 2 videos are indexed from `movies.rpf` and the 14 highest-resolution ones are copied to `movies_out/`. Next: the owner plays them to identify the six-star intro and the menu loop; then find the two button prompts and reconstruct the menu around the video.
 
 ---
 

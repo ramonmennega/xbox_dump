@@ -16,3 +16,5 @@
 /*.png
 *.bin
 __pycache__/
+/movies_out/
+*.bk2
