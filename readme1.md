@@ -496,7 +496,18 @@ Results with BCPack enabled:
 
 **BC1 through BCPack is a reconstruction, not a bit-exact copy.** `bcpack-rs` documents its BC1 tables as fitted (about 35 dB against the plain mips). BC3/BC4/BC5/BC7 are documented as byte-identical to a reference decoder. 35 BCPack previews (BC1, BC4, BC7) were inspected by eye and all were clean.
 
-**Name hashes — strong candidate.** Directly after the 16-byte descriptors the ETPF block holds one u64 per record. In both containers these values are unique and sorted ascending, with the top byte zero, which is what a hash lookup table looks like. They are exported as `name_hash` in `span_index.csv`. The hash function and the names are unknown.
+**Name hashes — confirmed.** Directly after the 16-byte descriptors the ETPF block holds one u64 per record, unique and sorted ascending (they use all 64 bits; an earlier note about a zero top byte was wrong). They are exported as `name_hash` in `span_index.csv`.
+
+The hash is the first 64 bits of **MurmurHash3_x64_128, seed 0, over the lowercase texture name** with no path and no extension. Evidence: 173 guessed names hit a 64-bit value in the tables (chance hits are effectively impossible), and the pictures match the names (`lock` is a padlock, `icon_exit` an exit arrow, `logo_bink` the Bink logo, `overpassmedium` a font atlas).
+
+- `tools/name_hashes.py` hashes names, tests candidate lists (`crack`) and writes `names.csv` next to each `span_index.csv` (`apply`).
+- `names/known_names.txt` holds the names found so far: 127 of 10,013 in `ttdb_ui`, 13 of 912 in `ttdb_graphics`, 33 in other stores.
+- UI names follow `<category>_<name>[_<state>]`. Categories seen: audio, contact, filter, heat, icon, inventory, logo, map, menu, mod, notification, payment, social, stat, sticker, trophy, vehicle, weapon. Normal maps elsewhere end in `_n` or `_nm`.
+- Across all 57 `.ttpf` stores there are 357,067 distinct hashes.
+
+What did not work: ten other 64-bit hashes (FNV-1/1a, Murmur64A, xxHash64, three CRC-64s, djb2, sdbm, 64-bit one-at-a-time); strings from the executable as names (only `test`, `temp` and `overpassmedium` hit); looking for hashes next to strings in the executable (91 hashes are hard-coded there, all as bare constants); the `.rpf` archives (no readable strings, no raw hashes).
+
+Coverage is now limited only by the word list: names have to be guessed.
 
 ### Failed experiments
 
@@ -514,7 +525,8 @@ Results with BCPack enabled:
 - [x] Run the tools on `ttdb_ui.ttpf`.
 - [ ] Run the tools on the remaining `.ttpf` files.
 - [x] Find where resource hashes live (u64 table after the descriptors).
-- [ ] Identify the hash function and a name list, so menu assets can be found by name.
+- [x] Identify the hash function (MurmurHash3_x64_128 h1, seed 0, lowercase name).
+- [ ] Grow the name list (bigger word lists, more categories) to name the menu assets.
 - [ ] 64 KiB swizzle pattern for 1-byte elements (4 A8 records in `ttdb_ui`).
 
 ---
@@ -747,7 +759,8 @@ Use these labels throughout future reports:
 | `texture_candidates/`               | Candidate texture resources    |
 | `texture_previews/`                 | Decoded image previews         |
 | `ttpf_reports/`                     | Container and metadata reports |
-| `tools/`                            | Python span export, detiling and preview tools |
+| `tools/`                            | Python span export, detiling, preview and name-hash tools |
+| `names/known_names.txt`             | Texture names recovered so far |
 | `resource_spans/`, `resource_spans_ui/` | Full-span resource binaries and `span_index.csv` |
 | `span_previews/`, `span_previews_ui/` | Detiled mip 0 previews and `preview_index.csv` |
 
@@ -778,7 +791,7 @@ Later on 2 December (see the Milestone 6 update):
 
 **Current next task:**
 
-All 10,013 `ttdb_ui` textures are exported and 10,000 are previewed. Next: map the name hashes to names (or sort the previews by eye) to single out the main-menu assets, then port the layout into the Rust code.
+All 10,013 `ttdb_ui` textures are exported and 10,000 are previewed. The name hash is cracked and 127 UI textures are named. Next: grow the name list to find the main-menu assets, then port the layout into the Rust code.
 
 ---
 
