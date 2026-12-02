@@ -594,7 +594,37 @@ What the `.rpf` archives are (magic `RPF9`, written `9FPR`):
 - Text tables hold the visible strings, for example `Press ~1~ to enable screen narration. Screen Narration (Off)`, `Screen Narration Speed`, `Screen Narration Volume` (carved files 2385 and 2558; both have `0DRP` at byte 16).
 - So the three prompts in the reference screenshot have a source in the files: a `UIScreen` definition with hotkey behaviours, plus label keys resolved through a text table.
 
-Next: write out `data.rpf`, write a reader for `RBF0` (to dump each UI definition as a readable tree) and for the text tables (label key to text), then find the screen that owns the account-picker, narration and player prompts and read its layout, fonts and colours from there.
+### `data.rpf` unpacked and the UI definitions decoded (2 December)
+
+`data.rpf` carves to 25,988 files (668 MiB). By signature: 15,728 with `0DRP` at byte 16 (not decoded yet; the text tables are among them), 6,698 with no recognised signature, 2,281 `PSIN`, 1,263 `RBF0`. The full carve currently lives only in the sandbox; the decoded UI files are in the project folder.
+
+**`RBF0` format — confirmed.** `tools/rbf.py` reads it; the layout is written at the top of that file (16-bit tags with a 12-bit name index and 4-bit type, names numbered in order of first use, nodes closed by `0xFFFF`, node values as length-prefixed bytes, integers and floats stored as 64-bit). Check: 1,260 of the 1,263 files parse to exactly their last byte. The other three have a different header and are not read. Type 5 never occurs, so it is unverified.
+
+**Decoded UI data:** `rpf_out/data_ui/` holds 1,260 readable tree dumps plus `index.csv` (not in git). What is in there:
+
+| Root type | Files | What it is |
+| --- | ---: | --- |
+| `rage__fwuiPrefab` (and core/subscreen prefabs) | 628 | Reusable controls, e.g. `controls/core/checkbox` |
+| `rage__fwuiAnimationNodeGraph` | 190 | UI animations |
+| `UIScreen` | 136 | Whole screens, e.g. `SCRN_SettingsMenu`, `SCRN_Main`, `SCRN_SDR`, `SCRN_FinalizeOptions` |
+| `CMovieSubtitleContainer` | 125 | Subtitle timing for videos |
+| `UIMovieView` | 65 | Top-level views, e.g. `MV_PauseMenu_Root`, `MV_HUD`, `MV_Settings_Host`, `MV_CreditsHost` |
+| `rage__fwuiFlowBlock` | 61 | Screen flow state machines, e.g. `settings_launcher_flow` with an entry point `FromBootFlow` |
+| others | 55 | Feedback sounds, panels, grids, safezones, progress data |
+
+The screens are declarative and detailed: element trees with layout in a 3840x2160 design space (`LayoutParams width="1970.0" height="1796.0"`, margins, alignment modes), data bindings, texture dictionary and texture names, input tokens (`~INPUT_FRONTEND_LB~`), narration sources, and **named** styles and colours (`MENU_SUBHEADER`, `COLOR_TEXT_LIGHT_EMPHASIS_HIGH`, `MENU_BACKGROUND_GENERAL_ART_9`).
+
+**What the files say about the three prompts in the reference screenshot:**
+
+- **Account Picker — confirmed source.** `SCRN_SettingsMenu` (carved file 18181) has a `uiScreenHotkeyBehavior` named `openAccountPicker` with `HintText = DISP_ACCOUNT_PICKER` and `Message = uiInputMessageToAccountPicker`; its `Enabled` and `HintVisible` are bound to `settings_menu.DataProvider.AccountPickerEnabled`. It is the only screen with that hint, so the screenshot shows the settings host screen, reached from the boot flow.
+- **Screen Narration (Off)** and **Player**: no hotkey with those labels exists in any decoded screen. The narration text exists in a text table (`Press ~1~ to enable screen narration. Screen Narration (Off)`), so these two prompts are added somewhere else (another data file or code). **Unknown.**
+
+Not read yet, and needed before anything can be drawn without guessing:
+
+- [ ] The text tables (`0DRP` files): label key to visible text, e.g. `DISP_ACCOUNT_PICKER`.
+- [ ] Where the named styles and colours are defined (font, size, colour values). Probably in the `PSIN` or `0DRP` files.
+- [ ] Which button each input message maps to (Y for the account picker).
+- [ ] The boot flow block that leads from the intro video to this screen.
 
 ### Failed experiments
 
@@ -852,6 +882,7 @@ Use these labels throughout future reports:
 | `movies_out/`                       | Extracted `.bk2` videos (not in git) |
 | `menu_rebuild/`                     | Main-menu reconstruction page (placeholder drafts); `assets/` holds game-derived images and is not in git |
 | `tools/carve_rpf.py`, `rpf_out/`    | Extraction of zlib-stored files from RPF9 archives (`rpf_out/` not in git) |
+| `tools/rbf.py`, `rpf_out/data_ui/`  | RBF0 reader and the 1,260 decoded UI definition dumps |
 | `resource_spans/`, `resource_spans_ui/` | Full-span resource binaries and `span_index.csv` |
 | `span_previews/`, `span_previews_ui/` | Detiled mip 0 previews and `preview_index.csv` |
 
